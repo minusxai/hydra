@@ -2,14 +2,15 @@
 
 [Homepage](https://minusxai.github.io/hydra/) · [Install](INSTALL.md) · [Security](SECURITY.md) · [Contribute](CONTRIBUTING.md) · [Releases](docs/release.md)
 
-**Run jobs across the machines you already own.** A build is waiting on a busy laptop while a desktop sits idle. A test needs a Mac. A development server needs to stay next to its files. Hydra lets you submit work once, see where it ran and keep each machine within a budget you choose.
+**Turn idle computers into GitHub Actions runners.** Run Linux jobs from a trusted private repository on hardware you already own. Each job gets a fresh Docker runner and uses zero GitHub-hosted minutes.
 
-One Rust binary runs a private hub and workers. The hub places jobs, serves a dashboard and keeps history in SQLite. Workers advertise their execution environments and pull assignments. Start with one computer and add more as you need them.
+One Rust binary runs the hub and workers over Tailscale or NetBird. You choose how much CPU, RAM and disk each computer can share. You can also use the same machines for direct jobs, persistent volumes and services.
 
 | I want to… | Start here |
 | --- | --- |
-| Run a command and keep its output | [Start a hub](#start-on-one-computer) · [Join a hub](INSTALL.md) |
-| Split a build across devices | [Workflow examples](SYNTAX.md) |
+| Run a GitHub Actions job on my own machine | [Run your first GitHub Actions job](#run-your-first-github-actions-job) |
+| Run a Hydra shell job and keep its output | [Start a hub](#start-on-one-computer) · [Join a hub](INSTALL.md) |
+| Split a Hydra workflow across devices | [Workflow examples](SYNTAX.md) |
 | Connect GitHub or GitLab, or run T3, Pi or PostgreSQL | [Integrations and services](docs/integrations.md) |
 | Understand scheduling, recovery and the four resources | [Architecture](docs/architecture.md) · [Interactive Rust types and state machine](https://minusxai.github.io/hydra/state-model.html) |
 | Contribute or audit the decision rules | [Development](#development) · [Test matrix](docs/verification.md) · [Proofs](#verifying-scheduler-changes) · [MIT license](LICENSE) |
@@ -19,6 +20,64 @@ Hydra is for **trusted machines and trusted workloads**. An operator can run com
 Open **Setup** on the dashboard for connection status and copyable commands. An agent can follow [the installation guide](AGENTS.md). The live service needs no public domain, inbound internet port or subscription.
 
 The overview shows free and total CPU, RAM, GPU memory and disk side by side. A **+** marks extra CPU available to borrow. Sort by a resource, select a cell for its breakdown or open a workflow to see its jobs. Open **Caches** to inspect hits, adjust each worker’s storage budget or remove idle entries.
+
+## Run your first GitHub Actions job
+
+Use a **private GitHub repository you administer**. Only run code you trust, including code from pull requests. The runner can reach the internet.
+
+This example uses a Mac or Linux machine with Git, Rust, the GitHub CLI, a Linux Docker engine and Tailscale signed in. For other setups, see [Windows installation](INSTALL.md) or [NetBird enrollment](docs/network.md).
+
+### Start a runner
+
+In one terminal, build Hydra and start the hub. Leave it running and note the address printed by setup.
+
+```sh
+git clone https://github.com/minusxai/hydra.git
+cd hydra
+cargo install --locked --path native
+mkdir -m 700 ~/hydra-local
+cd ~/hydra-local
+hydra setup hub
+hydra hub
+```
+
+In a second terminal, replace `HUB_IP` with that address and `OWNER/REPO` with your private repository. Keep `gh` on the worker’s PATH. Skip login if you’re already signed in to GitHub.com.
+
+```sh
+cd ~/hydra-local
+gh auth login
+hydra setup join HUB_IP
+hydra setup runner OWNER/REPO
+hydra worker
+```
+
+Wait for **Idle** under **Settings → Actions → Runners** in GitHub. The worker needs outbound HTTPS to GitHub and the container registries. Keep port 8787 private. You don’t need a public webhook.
+
+### Test it
+
+Save this as `.github/workflows/hello.yml` on your private repository’s default branch.
+
+```yaml
+name: Hello Hydra
+on: workflow_dispatch
+permissions: {}
+jobs:
+  hello:
+    runs-on: [self-hosted, hydra]
+    steps:
+      - run: uname -sm
+```
+
+Choose **Actions → Hello Hydra → Run workflow**. Open the job and check the runner name under **Set up job**. The log should show `Linux` and the CPU architecture. After the job finishes, Hydra replaces the runner.
+
+For an existing workflow, change only the jobs you want to run locally. Each machine offers one runner slot. To stop new enrollments, run `hydra setup runner off` from the worker directory. Let active work finish and check for leftover offline registrations in GitHub.
+
+| What to expect | How it works |
+| --- | --- |
+| Capacity | A waiting runner reserves 1 CPU, 2 GiB RAM and 1 GiB of disk budget. Leave additional space for Docker images. |
+| Compatibility | Jobs use the Docker engine’s Linux architecture. Install the tools your job needs. The runner has no host mounts, Docker socket or privileged access. |
+| Queue | GitHub assigns jobs matching both labels. If all matching runners are busy, jobs wait. [Hosted overflow](docs/integrations.md) applies separately to work scheduled by Hydra. |
+| Costs | Hydra is MIT licensed. You supply the hardware and power. GitHub may charge for [storage and hosted jobs](https://docs.github.com/en/billing/concepts/product-billing/github-actions). |
 
 ## Add a device or run a workflow
 
@@ -97,7 +156,7 @@ Only run trusted commands. Regular jobs run as a non-root Linux user with no net
 On the worker sign in with `gh auth login`. Each option is independent except that webhook refresh requires watch.
 
 - **History.** Run `hydra setup watch OWNER/REPO` on one worker and restart it. This reads recent Actions metadata once per minute. Placement is inferred from workflow evidence and may be unknown. It never changes CI.
-- **Fast job dispatch.** For one private repository with trusted workflow authors, run `hydra setup runner OWNER/REPO` on a worker where the signed-in account administers that repository. Allow a core, 2 GB RAM and disk space for the runner image. Wait for the runner to listen. Use `runs-on: [self-hosted, hydra]` in selected workflow jobs. GitHub assigns jobs over the runner’s outbound connection. Each runner takes one job, then Hydra replaces it. **Runner uptime** includes time waiting for GitHub. An idle listener keeps its reservation but does not count as an active job. Use the Actions run for test time and the CI verdict. GitHub controls the Actions queue. Runner startup, image downloads and busy slots can still add delay. This does not reroute unrelated workflows or provide automatic hosted fallback. Disable new enrollment with `hydra setup runner off` on that worker. Verify de-registration under Actions settings. Never attach untrusted code. These containers have network access and no host mounts or Docker socket.
+- **Fast job dispatch.** Follow [the first runner walkthrough](#run-your-first-github-actions-job) for the full setup. For one private repository with trusted workflow authors, run `hydra setup runner OWNER/REPO` on a worker where the signed-in account administers that repository. Allow 1 CPU core, 2 GiB RAM and 1 GiB disk budget, plus host disk space for the runner image. Wait for the runner to listen. Use `runs-on: [self-hosted, hydra]` in selected compatible Linux workflow jobs. GitHub assigns jobs over the runner’s outbound connection. Each runner takes one job, then Hydra replaces it. **Runner uptime** includes time waiting for GitHub. An idle listener keeps its reservation and stays outside active job counts. Use the Actions run for test time and the CI verdict. GitHub controls the Actions queue. Runner startup, image downloads and busy slots can still add delay. This does not reroute unrelated workflows or provide automatic hosted fallback. Disable new enrollment with `hydra setup runner off` on that worker. Verify de-registration under Actions settings. Never attach untrusted code. These containers have network access and no host mounts or Docker socket.
 - **Faster history updates.** Run `hydra setup webhook OWNER/REPO` alongside a watching worker. Follow the printed instructions to start Tailscale Funnel on a spare port. Only publish the loopback listener on port 9876. This needs Tailnet administrator consent, public certificate naming and repository hook permission. Confirm registration after verifying the Funnel hostname. A valid HMAC-signed workflow event triggers a metadata refresh. This listener uses the same local port as the [signed webhook relay](#receive-signed-webhooks). Run them on separate hosts if you need both. Ctrl+C removes the temporary webhook. Stop Funnel as well. If interrupted abruptly, remove the webhook from GitHub manually. Polling remains active.
 
 Keep configuration, the SQLite database, worker state, logs and credentials outside version control. Back up Docker volumes separately. To stop, let jobs finish first. For unattended use, run the same commands from the service directory under the enrolled user’s OS service manager. Keep the same Docker context and CLI access. See the [upgrade notes](MIGRATION.md) before installing a new release.
