@@ -51,10 +51,14 @@ pub(super) fn discover(s: &Shared, c: &V, cache: &mut Option<(V, i64)>) -> Resul
     Ok(())
 }
 /// Whether main's own checks on the scheduled commit have passed.
-pub(super) fn gate(c: &V, r: &V) -> Result<scheduler::github::GateState> {
+pub(super) fn gate(
+    c: &V,
+    r: &V,
+    fetch: impl FnOnce(&V, &str) -> Result<V>,
+) -> Result<scheduler::github::GateState> {
     let required = c["requireMain"] == true;
     let (repo_ok, state) = if required {
-        let result = get(
+        let result = fetch(
             c,
             &format!("commits/{}/status?per_page=100", text(&r["sha"])),
         )?;
@@ -67,7 +71,7 @@ pub(super) fn gate(c: &V, r: &V) -> Result<scheduler::github::GateState> {
             state,
         )
     } else {
-        (same(c, &get(c, "")?), None)
+        (same(c, &fetch(c, "")?), None)
     };
     Ok(scheduler::github::schedule_gate(
         scheduler::github::ScheduleGateInput {
@@ -114,7 +118,7 @@ pub(super) fn step(s: &Shared, c: &V, id: i64, r: &mut V) -> Result<bool> {
             if r["date"] != day() {
                 return stop(s, c, id, r, "Scheduled run expired before admission");
             }
-            match gate(c, r)? {
+            match gate(c, r, get)? {
                 scheduler::github::GateState::Pending => {
                     if r["waiting"] != true {
                         report(s, c, r, "pending", "Waiting for main to pass")?;
@@ -194,7 +198,7 @@ pub(super) fn step(s: &Shared, c: &V, id: i64, r: &mut V) -> Result<bool> {
     let gate_state = if held.is_empty() {
         scheduler::github::GateState::Pending
     } else {
-        gate(c, r)?
+        gate(c, r, get)?
     };
     match scheduler::github::held_secret_release(!held.is_empty(), gate_state) {
         scheduler::github::HeldRelease::None => {}

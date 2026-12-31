@@ -673,20 +673,11 @@ esac
     assert_eq!(early["lanes"], json!(["core", "docs"]));
 }
 
-#[cfg(unix)]
 #[test]
 fn the_nightly_waits_for_mains_own_verdict() {
     use scheduler::github::GateState;
-    use std::os::unix::fs::PermissionsExt;
-    let dir = tempfile::tempdir().unwrap();
-    let gh = dir.path().join("gh");
-    let answer = dir.path().join("answer");
-    fs::write(&gh, format!("#!/bin/sh\nexec cat '{}'\n", answer.display())).unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o700)).unwrap();
-    let (c, r) = (
-        json!({"id":1,"repo":"org/repo","gh":gh,"requireMain":true}),
-        json!({"sha":"a".repeat(40)}),
-    );
+    let c = json!({"id":1,"repo":"org/repo","requireMain":true});
+    let r = json!({"sha":"a".repeat(40)});
     let status = |context: &str, state: &str| json!([{"context":context,"state":state}]);
     for (sha, statuses, expected) in [
         ("a", json!([]), GateState::Pending),
@@ -699,8 +690,15 @@ fn the_nightly_waits_for_mains_own_verdict() {
     ] {
         let body = json!({"sha":sha.repeat(40),"statuses":statuses,
             "repository":{"id":1,"full_name":"org/repo","private":true}});
-        fs::write(&answer, body.to_string()).unwrap();
-        let gate = schedule::gate(&c, &r).unwrap();
+        let gate = schedule::gate(&c, &r, |config, path| {
+            assert_eq!(config, &c);
+            assert_eq!(
+                path,
+                format!("commits/{}/status?per_page=100", "a".repeat(40))
+            );
+            Ok(body.clone())
+        })
+        .unwrap();
         assert_eq!(
             std::mem::discriminant(&gate),
             std::mem::discriminant(&expected),
