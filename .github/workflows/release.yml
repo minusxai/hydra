@@ -1,0 +1,95 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: checks
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: linux-x64, exe: hydra }
+          - { os: ubuntu-24.04-arm, target: linux-arm64, exe: hydra }
+          - { os: macos-15, target: darwin-arm64, triple: aarch64-apple-darwin, exe: hydra }
+          - { os: macos-15-intel, target: darwin-x64, triple: x86_64-apple-darwin, exe: hydra }
+          - { os: windows-latest, target: win32-x64, triple: x86_64-pc-windows-msvc, exe: hydra.exe }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and run the target binary
+        shell: bash
+        env:
+          EXE: ${{ matrix.exe }}
+          TRIPLE: ${{ matrix.triple }}
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            scripts/build-linux.sh "$PWD/build"
+          else
+            CARGO_TARGET_DIR=build scripts/build-native.sh "$TRIPLE"
+            mkdir -p build/release
+            cp "build/$TRIPLE/release/$EXE" build/release/
+          fi
+          version=$(awk -F'"' '/^version *=/{print $2; exit}' native/Cargo.toml)
+          output=$("build/release/$EXE" --version)
+          [[ "$output" == "hydra $version" ]]
+          if LC_ALL=C grep -aFq -- "${USERPROFILE:-$HOME}" "build/release/$EXE"; then
+            echo "Release binary contains the build account's home path" >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: build/release/${{ matrix.exe }}
+          if-no-files-found: error
+
+  package:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: incoming
+      - run: scripts/package-release.sh incoming dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hydra-release
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hydra-release
+          path: dist
+      - name: Publish verified artifacts for the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          flags=(--repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" hydra-* SHA256SUMS.txt

@@ -1,0 +1,8 @@
+**
+!native/Cargo.toml
+!native/Cargo.lock
+!scheduler/Cargo.toml
+!scheduler/proofs/lakefile.toml
+!scheduler/proofs/lake-manifest.json
+!scheduler/proofs/lean-toolchain
+!scripts/mathlib-imports.py

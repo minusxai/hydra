@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hydra · State machine and Rust types</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --ink: var(--foreground,light-dark(#18262f,#e2ebf1));
+  --dim: color-mix(in srgb,var(--ink) 72%,transparent);
+  --line: var(--border,light-dark(#d7e1e5,#394754));
+  --focus: var(--info,light-dark(#006999,#78d2ff));
+  --sea: var(--success,light-dark(#00775e,#72debc));
+  --caution: light-dark(#975000,#ffc47b);
+  --soft: color-mix(in srgb,var(--focus) 8%,transparent);
+  --mono: var(--font-mono,ui-monospace,"SFMono-Regular",Consolas,monospace);
+  --curve: var(--radius,10px);
+}
+* {box-sizing:border-box}
+body {margin:0 auto;padding:clamp(12px,3vw,28px) 16px;max-width:800px;color:var(--ink);font:15px/1.5 var(--font-sans,system-ui,sans-serif)}
+header {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+h1 {font-size:clamp(20px,4vw,27px);letter-spacing:-.035em;margin:12px 0}
+a,summary {color:var(--focus);text-underline-offset:3px}
+details {padding:12px 16px;background:var(--soft);border-radius:var(--curve);margin-bottom:18px}
+summary {cursor:pointer;font-weight:600}
+details p {margin:10px 0 0}
+details code {overflow-wrap:anywhere}
+[hidden] {display:none!important}
+button,select {font:inherit;color:inherit;cursor:pointer;background:none;border:0;margin:0;padding:0}
+button:disabled {opacity:.38;cursor:default}
+button:focus-visible,select:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
+select,.control {font-weight:550;border:1px solid var(--line);border-radius:var(--curve);padding:6px 10px;min-height:35px;max-width:100%}
+option,optgroup {background:var(--background,Canvas);color:var(--ink)}
+.control:enabled:hover,select:hover {border-color:var(--focus);color:var(--focus)}
+nav,.row,.tabs,footer {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+nav {border-bottom:1px solid var(--line);gap:24px;margin-bottom:16px}
+nav button {padding:10px 0;border-bottom:2px solid transparent;font-weight:640;color:var(--dim)}
+nav button[aria-pressed=true] {border-color:var(--focus);color:var(--ink)}
+.row,footer {justify-content:space-between}
+label,small,.quiet {color:var(--dim);font-size:13px}
+.scenario {display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.pager {display:flex;align-items:center;gap:7px}
+#count,code,pre,.mono {font:13px/1.55 var(--mono)}
+#count {font-size:12px;min-width:5ch;text-align:center}
+#trace {display:grid;grid-template-columns: 39% 1fr;gap:18px;margin:18px 0 12px}
+#steps {list-style:none;padding:0;margin:0;position:relative;align-self:start}
+#steps li {position:relative}
+#steps li:not(:last-child)::before {content:'';position:absolute;left:13px;top:50%;height:100%;border-left:1px solid var(--line)}
+#steps li.past::before {border-color:var(--focus)}
+#steps button {position:relative;display:flex;align-items:center;gap:10px;min-height:37px;width:100%;text-align:left;color:var(--dim);padding:5px 5px 5px 8px;border-radius:var(--curve);font-size:13px}
+#steps button:hover {color:var(--focus)}
+#steps i {display:block;width:11px;height:11px;flex-shrink:0;border:1.5px solid var(--dim);border-radius:50%;background:var(--background,Canvas)}
+#steps .past i {background:var(--focus);border-color:var(--focus)}
+#steps button[aria-current=step] {color:var(--focus);font-weight:650;background:var(--soft)}
+#steps button[aria-current=step] i {border:3px solid var(--focus);box-shadow:0 0 0 3px color-mix(in srgb,var(--focus) 18%,transparent)}
+#snapshot {min-width:0;border-left:1px solid var(--line);padding:3px 0 0 20px}
+h2 {margin:0 0 8px;font-size:20px;line-height:1.3;letter-spacing:-.035em;font-weight:640}
+p {margin:8px 0 14px}
+#why {margin-top:0}
+dl {margin:0}
+dl>div {display:flex;align-items:baseline;justify-content:space-between;gap:5px;border-top:1px solid var(--line);padding:7px 0}
+dt {font-size:13px;color:var(--dim)}
+dd {margin:0;font:600 13px/1.5 var(--mono)}
+.good {color:var(--sea)}
+.warn {color:var(--caution)}
+.link {color:var(--focus);font:inherit;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
+.link:hover {text-decoration-style:solid}
+footer {font-size:13px;border-top:1px solid var(--line);padding:11px 0;color:var(--dim)}
+.tabs {gap:16px}
+.tabs button {font-weight:560;color:var(--dim)}
+.tabs button[aria-pressed=true],.tabs button:hover {color:var(--focus);text-decoration:underline;text-underline-offset:5px}
+#types {padding-bottom:10px}
+#types .row {margin:14px 0}
+pre {color:var(--ink);background:var(--code-background,color-mix(in srgb,var(--ink) 5%,transparent));padding:16px;margin:10px 0;border-radius:var(--curve);white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
+pre button {font:inherit}
+.comment {display:block;color:var(--dim);font-size:.93em;padding-left:4ch;text-indent:-4ch;margin-top:5px}
+.comment + .comment {margin-top:0}
+#code.compact .comment {display:none}
+#types label {display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+#comments {accent-color:var(--focus);margin:0}
+#types .row {gap:8px}
+@media(max-width:440px) {#types label {order:3;width:100%}}
+.keyword {color:var(--sea);font-weight:600}
+#file {font:12px/1.5 var(--mono);color:var(--dim);overflow-wrap:anywhere}
+#related {display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:12px 0;font-size:13px}
+#related .link {font-family:var(--mono)}
+@media(max-width:565px) {
+  nav {gap:20px}
+  #trace {display:block;margin-top:14px}
+  #steps {display:flex;justify-content:space-between;margin-bottom:8px}
+  #steps li {flex:1}
+  #steps button {justify-content:center;min-height:30px;padding:0}
+  #steps span {display:none}
+  #steps li:not(:last-child)::before {left:50%;height:1px;width:100%;border-left:0;border-top:1px solid var(--line)}
+  #steps li.past::before {border-color:var(--focus)}
+  #steps button[aria-current=step] {background:none}
+  #snapshot {border-left:0;padding:0}
+  .pager {flex:1;justify-content:space-between}
+  .scenario {width:100%;justify-content:space-between}
+  .scenario select {flex:1;min-width:0}
+  .tabs {gap:13px}
+  pre,code {font-size:12px}
+  #types select {max-width:65%}
+}
+</style>
+</head>
+<body>
+<header><a href="index.html">← Hydra</a><h1>How Hydra works</h1></header>
+<nav aria-label="Hydra model">
+  <button id="machineTab" aria-pressed="true" aria-controls="machine">State machine</button>
+  <button id="typesTab" aria-pressed="false" aria-controls="types">Data structures</button>
+</nav>
+<main>
+<section id="machine" aria-label="Service and job lifecycles">
+  <div class="row">
+    <div class="scenario"><label for="case">Scenario</label><select id="case"></select></div>
+    <div class="pager">
+      <button class="control" id="prev">← Previous</button><span id="count"></span>
+      <button class="control" id="next">Next →</button>
+    </div>
+  </div>
+  <div id="trace">
+    <ol id="steps" aria-label="Choose an event"></ol>
+    <div id="snapshot" aria-live="polite" aria-atomic="true">
+      <h2 id="event"></h2>
+      <p id="why"></p>
+      <dl id="fields"></dl>
+    </div>
+  </div>
+  <details id="evidence" open>
+    <summary>What does this scenario verify?</summary>
+    <p><strong>Lean proves</strong> <span id="rule"></span></p>
+    <p><strong>Rust tests</strong> <span id="boundary"></span></p>
+    <p><small>Find the rule in <a id="source"><code id="proof"></code></a></small></p>
+  </details>
+  <footer><span>Replayed in Hydra’s scheduler tests</span><span id="inspect"></span></footer>
+</section>
+<section id="types" hidden aria-label="Rust type explorer">
+  <div class="tabs" id="roots" aria-label="Resource"></div>
+  <div class="row"><button id="back" class="control">← Back</button><label><input id="comments" type="checkbox" checked>Field comments</label><select aria-label="All Rust types" id="type"></select></div>
+  <div aria-live="polite">
+    <p id="note"></p>
+    <pre id="code"></pre>
+    <div id="file"></div>
+    <div id="related"></div>
+  </div>
+  <footer><span>Follow an underlined type. Visibility and Serde attributes are omitted.</span></footer>
+</section>
+</main>
+<script>
+'use strict';
+// Field declarations extracted from the Rust files listed with each entry.
+const types = {
+  "VolumeId": ["native/src/job.rs", 110, "struct VolumeId(String);"],
+  "ProfileId": ["native/src/job.rs", 125, "struct ProfileId(String);"],
+  "Arch": ["native/src/job.rs", 140, "enum Arch {\n    /// 64-bit x86.\n    X64,\n    /// 64-bit ARM.\n    Arm64,\n    /// 32-bit ARM.\n    Arm,\n}"],
+  "Kind": ["native/src/job.rs", 19, "enum Kind {\n    /// A command sent from the CLI or dashboard, optionally mounting a volume.\n    Shell,\n    /// One job of a compiled workflow.\n    Step,\n    /// One lane of a repository whose checks run in the device's guest.\n    Lane,\n    /// A workflow job that runs a lane in the guest within a budget of its own.\n    Guest,\n    /// A command named in the device's own profiles, which owns the device.\n    Profile,\n    /// A single-use external job listener.\n    Runner,\n}"],
+  "Status": ["native/src/job.rs", 69, "enum Status {\n    /// Waiting for prerequisites or placement.\n    Queued,\n    /// Placed on an executor, possibly still awaiting delivery.\n    Running,\n    /// A stop was requested and the outcome is still open.\n    Cancelling,\n    /// The command completed successfully.\n    Succeeded,\n    /// The command failed or the job exceeded its deadline.\n    Failed,\n    /// The hub ended the job in response to cancellation.\n    Cancelled,\n    /// The infrastructure could not complete the job.\n    Interrupted,\n    /// A prerequisite prevented the job from starting.\n    Skipped,\n}"],
+  "Os": ["native/src/job.rs", 171, "enum Os {\n    /// Linux execution environment, including on a Windows worker.\n    Linux,\n    /// macOS execution environment.\n    Macos,\n}"],
+  "RunnerState": ["native/src/job.rs", 181, "enum RunnerState {\n    /// Waiting for external work.\n    Idle,\n    /// Handling an external assignment.\n    Busy,\n    /// No reliable activity report is available.\n    Unknown,\n}"],
+  "Load": ["native/src/job.rs", 193, "struct Load {\n    /// Combined request in CPU cores.\n    cpu: f64,\n    /// Combined memory request in GiB.\n    ram: f64,\n    /// Combined disk reservation in GiB.\n    disk: f64,\n}"],
+  "Job": ["native/src/job.rs", 207, "struct Job {\n    /// Stable job ID across placement changes.\n    id: String,\n    /// Requested work and its resource requirements.\n    spec: JobSpec,\n    /// Repository and revision metadata when applicable.\n    source: Source,\n    /// Scheduling decisions for the current attempt.\n    placement: Placement,\n    /// Progress and outcome recorded by the hub.\n    state: Lifecycle,\n    /// Results and measurements from this attempt.\n    output: Output,\n    /// External assignment state for a single-use runner.\n    listener: Listener,\n    /// Extension fields preserved when rewriting a stored row.\n    other: Map<String, Value>,\n}"],
+  "JobSpec": ["native/src/job.rs", 236, "struct JobSpec {\n    /// Display label. An unnamed shell job uses \"Shell job\".\n    name: Option<String>,\n    /// Shell text, or a display label for a profile, lane or listener.\n    command: Option<String>,\n    /// Volume UUID for a shell job. Pins execution to the owning node.\n    volume_id: Option<VolumeId>,\n    /// 64-character hex digest of a profile approved on the worker.\n    profile: Option<ProfileId>,\n    /// Workflow time limit from placement. Defaults to 360 minutes.\n    timeout_minutes: Option<u32>,\n    /// Workflow membership, dependencies and start conditions.\n    step: WorkflowStep,\n    /// CPU, memory and disk requested for this job and its services.\n    budget: Budget,\n    /// Rules that restrict which executor may run this job.\n    constraints: Constraints,\n    /// Runtime inputs such as images, mounts and secret names.\n    environment: Environment,\n}"],
+  "WorkflowStep": ["native/src/job.rs", 265, "struct WorkflowStep {\n    /// ID of the enclosing workflow run.\n    workflow: Option<String>,\n    /// Step key after matrix expansion, unique within this run.\n    key: Option<String>,\n    /// Registered guest task to invoke in place of a shell command.\n    lane: Option<String>,\n    /// Step keys that must succeed before this step can start.\n    needs: Option<Vec<String>>,\n    /// Hold a scheduled secret step until the required main checks pass.\n    wait_for_main: bool,\n}"],
+  "Budget": ["native/src/job.rs", 282, "struct Budget {\n    /// CPU cores for the command.\n    cpu: Option<f64>,\n    /// Memory in GiB for the command.\n    ram: Option<f64>,\n    /// Total disk in GiB including container services.\n    disk: Option<f64>,\n    /// Total CPU cores for container services. Stored as serviceCount.\n    service_cpu: Option<f64>,\n    /// Total memory in GiB for container services.\n    service_ram: Option<f64>,\n}"],
+  "Constraints": ["native/src/job.rs", 299, "struct Constraints {\n    /// Required device ID. Empty or missing permits any eligible device.\n    target: Option<String>,\n    /// Requested execution OS.\n    os: Option<Os>,\n    /// Workflow CPU target. Must agree with requires.arch when both are set.\n    arch: Option<Arch>,\n    /// Workflow requirement values used for matching and history.\n    requires: Option<Resources>,\n    /// Restrict placement to local workers when true.\n    local_only: Option<bool>,\n}"],
+  "Environment": ["native/src/job.rs", 315, "struct Environment {\n    /// Container image specification from the workflow.\n    image: Option<ImageBuild>,\n    /// Service definitions keyed by the aliases visible to the job.\n    services: Option<IndexMap<String, ServiceSpec>>,\n    /// Named mounts such as models:/models:ro, separate from the reserved volume.\n    volumes: Option<Vec<String>>,\n    /// Cache paths, keys and restore rules.\n    caches: Vec<CacheSpec>,\n    /// Names of requested secrets. Values are supplied separately.\n    secrets: Vec<String>,\n}"],
+  "Source": ["native/src/job.rs", 345, "struct Source {\n    /// Repository name including its owner or namespace.\n    repo: Option<String>,\n    /// Numeric source ID used to check workflow grants.\n    source_id: Option<u64>,\n    /// Numeric repository ID for a registered repository lane.\n    repo_id: Option<u64>,\n    /// Whether to materialize the source tree for the job.\n    checkout: Option<bool>,\n    /// Provider event name, for example push or pull_request.\n    event: Option<String>,\n    /// Change request number within the repository.\n    number: Option<u64>,\n    /// Source commit ID.\n    sha: Option<String>,\n    /// Target branch commit ID for the change.\n    base: Option<String>,\n    /// Commit ID for the proposed merge, when available.\n    merge: Option<String>,\n    /// Timestamp supplied with the source event.\n    received_at: Option<String>,\n    /// Path to the workflow definition in the repository.\n    workflow_path: Option<String>,\n}"],
+  "Placement": ["native/src/job.rs", 373, "struct Placement {\n    /// Remote provider ID. An absent value selects local routing.\n    provider: Option<String>,\n    /// Selected or pinned device ID, or the remote provider's ID.\n    device: String,\n    /// Current CPU limit in cores after throttling.\n    limit: Option<f64>,\n    /// CPU cores borrowed from idle reservations at placement.\n    borrowed: Option<f64>,\n    /// Scheduling evidence retained for estimates and history.\n    allocation: Option<Allocation>,\n    /// Architecture chosen for this workflow step.\n    execution_arch: Option<Arch>,\n    /// Cache namespace for this source and execution platform.\n    cache_scope: Option<String>,\n    /// Service alias to reservation ID.\n    leases: BTreeMap<String, String>,\n    /// Service alias to the device hosting it.\n    service_devices: BTreeMap<String, String>,\n    /// Device ID to the reason its worker declined this job.\n    rejected: BTreeMap<String, String>,\n    /// Display explanation for a pending placement.\n    waiting: Option<String>,\n    /// Unix milliseconds when the job began waiting for capacity.\n    waiting_since: Option<i64>,\n}"],
+  "Lifecycle": ["native/src/job.rs", 407, "struct Lifecycle {\n    /// Current scheduling state or final outcome.\n    status: Status,\n    /// Time the hub first queued the job.\n    created: Option<i64>,\n    /// Time capacity was assigned, stored under the legacy key started.\n    placed_at: Option<i64>,\n    /// Time the hub settled the outcome, possibly before stop confirmation.\n    ended: Option<i64>,\n    /// Placement marker reset to zero on requeue and set to one on placement.\n    attempt: Option<i64>,\n    /// The hub issued the assignment to a worker.\n    delivered: bool,\n    /// The worker has passed preflight, closing the safe retry window.\n    prepared: bool,\n    /// First offer time used in scheduling measurements.\n    offered_at: Option<i64>,\n    /// Delivery and evidence for a worker using the ticket protocol.\n    execution: Option<crate::execution::Execution>,\n    /// Reason a failed dependency forced this job to stop.\n    service_error: Option<String>,\n    /// Workflow limit in minutes if the deadline was exceeded.\n    timed_out: Option<u32>,\n}"],
+  "Output": ["native/src/job.rs", 438, "struct Output {\n    /// Process exit code when reported.\n    exit: Option<i64>,\n    /// Diagnostic explaining a failure or interruption.\n    error: Option<String>,\n    /// Retained tail of the job log.\n    log: Option<String>,\n    /// Link to an external run when supplied.\n    url: Option<String>,\n    /// Worker measurements accepted by the hub.\n    telemetry: Value,\n    /// Outcomes for the requested caches.\n    cache_results: Option<Vec<Value>>,\n    /// Whether the scheduler has consumed this sample for history.\n    learned: bool,\n}"],
+  "Listener": ["native/src/job.rs", 460, "struct Listener {\n    /// Registration target, such as an owner/repository name.\n    runner: Option<String>,\n    /// Last known activity of this listener.\n    runner_state: Option<RunnerState>,\n    /// Whether the worker reported a deliberate retirement.\n    runner_retired: bool,\n}"],
+  "Backend": ["native/src/execution.rs", 10, "enum Backend {\n    /// Run in a Linux container.\n    Container,\n    /// Run inside a managed macOS guest.\n    Guest,\n    /// Invoke an approved profile or repository lane on the worker.\n    ApprovedHost,\n}"],
+  "Ticket": ["native/src/execution.rs", 34, "struct Ticket {\n    /// Unique delivery ID. A new placement gets a fresh ID.\n    id: String,\n    /// Report version expected by the hub, starting at zero.\n    revision: u64,\n}"],
+  "Execution": ["native/src/execution.rs", 44, "struct Execution {\n    /// Identity and revision the worker must echo.\n    ticket: Ticket,\n    /// Unix milliseconds when the hub first issued the ticket.\n    offered_at: i64,\n    /// Unix milliseconds of the last accepted report, if any.\n    observed_at: Option<i64>,\n    /// A matching terminal report closed this execution.\n    finished: bool,\n    /// Live evidence from the current report. Never restored from storage.\n    running: bool,\n}"],
+  "Desired": ["native/src/fleet/resources.rs", 9, "enum Desired {\n    /// Start or continue the job once eligible.\n    Run,\n    /// Stop the job or leave it stopped.\n    Stop,\n}"],
+  "Observed": ["native/src/fleet/resources.rs", 19, "enum Observed {\n    /// No placement yet.\n    Queued,\n    /// Capacity is reserved with no accepted progress yet.\n    Assigned,\n    /// A worker acknowledged the ticket without current running evidence.\n    Acknowledged,\n    /// A current report confirms a live process.\n    Running,\n    /// The hub cannot confirm whether the process is running or stopped.\n    Unknown,\n    /// A terminal report or exit code confirms execution has ended.\n    Exited,\n    /// The job ended before it could run.\n    NeverStarted,\n}"],
+  "Node": ["native/src/fleet/resources.rs", 40, "struct Node<'a> {\n    /// Device ID used for targeting and placement.\n    id: &'a str,\n    /// Display name supplied for this device.\n    name: Option<&'a str>,\n    /// Operating system of the host.\n    os: Option<&'a str>,\n    /// CPU architecture of the host. Executors can differ.\n    arch: Option<&'a str>,\n    /// Whether the hub considers the latest heartbeat healthy and fresh.\n    online: bool,\n    /// Last heartbeat time in Unix milliseconds.\n    seen: Option<i64>,\n    /// Outstanding stop confirmations that block new assignments.\n    pending_stops: Option<u64>,\n    /// Configured resource ceiling.\n    budget: Capacity<'a>,\n    /// Remaining capacity reported by the scheduler.\n    available: Capacity<'a>,\n    /// Separate feature and readiness reports for each runtime.\n    executors: Vec<capabilities::Probe<'a>>,\n}"],
+  "Capacity": ["native/src/fleet/resources.rs", 70, "struct Capacity<'a> {\n    /// CPU cores, including fractional cores.\n    cpu: Option<&'a serde_json::Number>,\n    /// Memory in GiB.\n    ram: Option<&'a serde_json::Number>,\n    /// Disk space in GiB.\n    disk: Option<&'a serde_json::Number>,\n}"],
+  "VolumeView": ["native/src/fleet/resources.rs", 106, "struct VolumeView<'a> {\n    /// Volume UUID referenced by JobSpec.volume_id.\n    id: &'a VolumeId,\n    /// Display name chosen when creating the volume.\n    name: &'a str,\n    /// Device that owns the files and reservation.\n    node: &'a str,\n    /// Latest provisioning state.\n    status: VolumeStatus,\n    /// Reserved disk space in GiB.\n    disk: u64,\n}"],
+  "Service": ["native/src/fleet/service.rs", 78, "struct Service<'a> {\n    /// Stable ID of the service instance.\n    id: &'a str,\n    /// Application name or the dependency alias declared in the workflow.\n    name: &'a str,\n    /// Worker that runs this process.\n    node: &'a str,\n    /// Resolved demand. The public inventory includes CPU and memory.\n    budget: ServiceBudget,\n    /// Policy determining when to keep or release capacity.\n    lifetime: Lifetime<'a>,\n    /// The hub holds capacity, even if the worker cannot be reached.\n    reserved: bool,\n    /// Latest lifecycle observation.\n    status: ServiceStatus,\n}"],
+  "Capabilities": ["native/src/fleet/capabilities.rs", 14, "enum Capabilities<'a> {\n    /// Linux runtime with optional CUDA access.\n    Container {\n        /// Operating system inside the container.\n        os: &'static str,\n        /// CPU architecture of the Linux runtime.\n        arch: Option<Arch>,\n        /// Reported GPU memory in GiB when CUDA is available to containers.\n        cuda_gib: Option<f64>,\n    },\n    /// Managed macOS virtual machine.\n    Guest {\n        /// Operating system inside the guest.\n        os: &'static str,\n        /// CPU architecture of the guest.\n        arch: Option<Arch>,\n        /// Installed Xcode version, when reported.\n        xcode: Option<&'a str>,\n    },\n    /// Worker-local profiles and repository lanes.\n    ApprovedHost {\n        /// Host operating system reported by the worker.\n        os: &'a str,\n        /// Native CPU architecture of the host.\n        arch: Option<Arch>,\n    },\n}"],
+  "Probe": ["native/src/fleet/capabilities.rs", 49, "struct Probe<'a> {\n    /// What this particular runtime supports.\n    capabilities: Capabilities<'a>,\n    /// Whether the runtime is healthy. Capacity and grants are checked separately.\n    ready: bool,\n}"],
+  "Requirements": ["native/src/fleet/capabilities.rs", 57, "enum Requirements<'a> {\n    /// Requirements for a Linux container.\n    Container {\n        /// Minimum CUDA memory in GiB if requested.\n        cuda_gib: Option<f64>,\n    },\n    /// Requirements for a macOS guest.\n    Guest {\n        /// Minimum Xcode version if requested.\n        xcode: Option<&'a str>,\n    },\n    /// Host jobs rely on approved profiles or lanes.\n    ApprovedHost,\n}"],
+  "NodeReport": ["native/src/fleet/state.rs", 9, "struct NodeReport {\n    /// Hub receipt time in Unix milliseconds.\n    seen: Option<i64>,\n    /// Ticket protocol version advertised by this worker.\n    execution_version: Option<u64>,\n    /// Reported host operating system.\n    os: Option<String>,\n    /// Reported host CPU architecture.\n    arch: Option<String>,\n    /// Whether the container engine is unavailable.\n    engine_down: bool,\n    /// Worker health diagnostic, when present.\n    error: Option<String>,\n    /// Remaining runtime reports and device-specific measurements.\n    details: Map<String, Value>,\n}"],
+  "VolumeStatus": ["native/src/fleet/state.rs", 35, "enum VolumeStatus {\n    /// Waiting for the worker to create the backing storage.\n    Creating,\n    /// The volume is provisioned for use.\n    Ready,\n    /// The record remains until the worker confirms removal.\n    Deleting,\n    /// The worker reported a provisioning or removal failure.\n    Error,\n}"],
+  "Volume": ["native/src/fleet/state.rs", 49, "struct Volume {\n    /// Volume UUID referenced by JobSpec.volume_id.\n    id: VolumeId,\n    /// ID of the only device that can mount this volume.\n    device: String,\n    /// User-facing volume label.\n    name: String,\n    /// Provisioning state reported by the owning worker.\n    status: VolumeStatus,\n    /// Disk space reserved in GiB.\n    disk: u64,\n    /// Latest diagnostic from the worker.\n    error: Option<String>,\n}"],
+  "Lifetime": ["native/src/fleet/service.rs", 11, "enum Lifetime<'a> {\n    /// The operator starts and stops this service on the volume owner.\n    Persistent {\n        /// Files retained across stops and restarts.\n        volume: &'a VolumeId,\n    },\n    /// The last consumer leaving triggers teardown.\n    OnDemand {\n        /// Active jobs holding the lease.\n        consumers: usize,\n    },\n}"],
+  "ServiceStatus": ["native/src/fleet/service.rs", 36, "enum ServiceStatus {\n    /// Awaiting capacity on the target node.\n    Pending,\n    /// Resources are reserved but readiness has not been reported.\n    Starting,\n    /// The worker has reported a running service or a usable endpoint.\n    Ready,\n    /// Shutdown requested. Capacity remains held until cleanup.\n    Stopping,\n    /// The worker is unreachable, the report is missing or the process cannot start.\n    Unavailable,\n}"],
+  "Reservation": ["native/src/fleet/persistent.rs", 33, "struct Reservation {\n    /// Worker that owns this reservation.\n    node: String,\n    /// Identity and budget checked on each report.\n    request: Request,\n    /// The hub has reserved capacity for this instance.\n    granted: bool,\n    /// Fresh evidence from the worker. Missing after a restart or an incomplete scan.\n    live: Option<ContainerState>,\n    /// CPU cores in use. Only a running service can lend its idle cores.\n    usage: f64,\n}"],
+  "Request": ["native/src/fleet/persistent.rs", 9, "struct Request {\n    /// Immutable container ID. Imported reservations use a non-startable placeholder until discovery.\n    id: String,\n    /// Persistent files on the same node.\n    volume: VolumeId,\n    /// Display name from the local container engine.\n    name: String,\n    /// Requested CPU cores.\n    cpu: u32,\n    /// Requested memory in GiB.\n    ram: u32,\n}"],
+  "ContainerState": ["native/src/application.rs", 15, "enum ContainerState {\n    /// A stopped intent eligible for a start grant.\n    Created,\n    /// Docker confirms the process is running.\n    Running,\n    /// A known container that cannot be started by a grant.\n    Unavailable,\n}"],
+  "ServiceLease": ["native/src/fleet/lease.rs", 8, "struct ServiceLease {\n    /// Stable reservation ID issued by the hub.\n    id: String,\n    /// Worker hosting this service.\n    device: String,\n    /// Name by which jobs refer to the service.\n    alias: String,\n    /// ID of the workflow run that owns this lease.\n    workflow: String,\n    /// Service configuration used to launch the dependency.\n    spec: ServiceSpec,\n    /// IDs of jobs still holding the reservation.\n    consumers: Vec<String>,\n    /// Reservation time in Unix milliseconds.\n    created: Option<i64>,\n    /// Durable protocol phase. Endpoint credentials are refreshed independently.\n    phase: LeasePhase,\n    /// Additional lease fields retained across checkpoint writes.\n    other: Map<String, Value>,\n}"],
+  "Overflow": ["native/src/fleet.rs", 110, "struct Overflow {\n    /// Provider ID recorded on remote placements.\n    id: &'static str,\n    /// Architecture available to jobs using this provider.\n    arch: Arch,\n    /// Maximum concurrent assignments.\n    slots: u32,\n    /// Provider eligibility check run before reserving a slot.\n    accepts: std::sync::Arc<dyn Fn(&Job) -> bool + Send + Sync>,\n}"],
+  "Observation": ["scheduler/src/distributed.rs", 390, "enum Observation {\n    /// Discard a stale report or one for a closed execution.\n    Ignore,\n    /// Accept progress and return the next ticket revision.\n    Advance(u64),\n    /// Accept a terminal report and close this execution.\n    Finish,\n}"],
+  "Gpu": ["native/src/job/resources.rs", 7, "enum Gpu {\n    /// A CUDA-capable executor.\n    Cuda,\n    /// A Metal-capable executor.\n    Metal,\n}"],
+  "Resources": ["native/src/job/resources.rs", 26, "struct Resources {\n    /// Minimum CPU cores.\n    cpu: Option<u32>,\n    /// Minimum RAM in GiB.\n    ram: Option<u32>,\n    /// Requested disk space in GiB.\n    disk: Option<u32>,\n    /// CPU target of this execution.\n    arch: Option<Arch>,\n    /// Minimum version of Xcode for a macOS guest.\n    xcode: Option<String>,\n    /// Required accelerator API.\n    gpu: Option<Gpu>,\n    /// Required accelerator memory in GiB.\n    gpu_memory: Option<u32>,\n    /// Maximum number of processes in a Linux job.\n    pids: Option<u32>,\n    /// Shared memory in GiB, included in the job's RAM budget.\n    shm: Option<u32>,\n}"],
+  "ImageBuild": ["native/src/job/resources.rs", 65, "struct ImageBuild {\n    /// Dockerfile path relative to the checked-out revision.\n    dockerfile: String,\n    /// Files allowed in this build's context.\n    inputs: Vec<String>,\n}"],
+  "CacheSpec": ["native/src/job/resources.rs", 74, "struct CacheSpec {\n    /// Step identifier used by later conditions.\n    id: Option<String>,\n    /// Primary cache key template.\n    key: String,\n    /// Prefixes to try if the exact key is absent.\n    restore_keys: Vec<String>,\n    /// Relative directories included in this snapshot.\n    paths: Vec<String>,\n}"],
+  "ServiceSpec": ["native/src/job/service.rs", 8, "struct ServiceSpec {\n    /// Container image or registered native service identifier.\n    image: String,\n    /// Named mounts granted by the worker.\n    volumes: Vec<String>,\n    /// Minimum resources and placement constraints.\n    requires: Option<Resources>,\n    /// Validated launch arguments owned by the adapter.\n    options: Option<String>,\n    /// Whether matching consumers may share the instance.\n    reuse: Option<bool>,\n    /// Adapter parameters preserved when comparing or forwarding a request.\n    other: Map<String, Value>,\n}"],
+  "ServiceBudget": ["native/src/fleet/service.rs", 51, "struct ServiceBudget {\n    /// Requested CPU cores.\n    cpu: u32,\n    /// Requested memory in GiB.\n    ram: u32,\n    /// Additional scratch disk in GiB. A mounted volume pays for its own storage.\n    disk: u32,\n    /// Device memory required by the service in GiB.\n    gpu_memory: u32,\n}"],
+  "LeasePhase": ["native/src/fleet/lease.rs", 41, "enum LeasePhase {\n    /// Capacity reserved. Withdrawal can still release it immediately.\n    Reserved,\n    /// At least one offer committed. Absence must be confirmed before release.\n    Offered,\n    /// A working endpoint was seen. Losing it interrupts dependent jobs.\n    Confirmed,\n    /// No further offers. Awaiting confirmation that cleanup finished.\n    Stopping,\n}"],
+  "Allocation": ["native/src/job/allocation.rs", 21, "struct Allocation {\n    /// Strategy used to pick among eligible workers.\n    mode: Option<AllocationMode>,\n    /// Deterministic draw derived from the request identity for exploration.\n    draw: Option<u32>,\n    /// Workload fingerprint keyed to the chosen worker and execution platform.\n    profile: Option<String>,\n    /// Candidate worker evaluations considered for this placement.\n    options: Option<Vec<AllocationOption>>,\n    /// Additional allocation fields preserved across checkpoint writes.\n    other: Map<String, Value>,\n}"],
+  "AllocationMode": ["native/src/job/allocation.rs", 7, "enum AllocationMode {\n    /// Only one eligible worker could run the job.\n    Only,\n    /// Multiple workers were eligible, with no prior history for this workload.\n    Policy,\n    /// Multiple workers had history and the scheduler probed a less-sampled worker.\n    Explore,\n    /// Multiple workers had history and the scheduler picked the lowest estimate.\n    Estimate,\n}"],
+  "AllocationOption": ["native/src/job/allocation.rs", 49, "struct AllocationOption {\n    /// Candidate device ID.\n    device: String,\n    /// Historical observations recorded for this workload on this device.\n    samples: Option<u64>,\n    /// Estimated execution time in milliseconds.\n    runtime: Option<u32>,\n    /// Estimated queue-to-offer wait in milliseconds.\n    wait: Option<u32>,\n    /// Recent infrastructure failure percentage.\n    failures: Option<u32>,\n    /// Current CPU pressure percentage on this device.\n    pressure: Option<u32>,\n    /// Cache warmth discount percentage applied to the estimate.\n    cache: Option<u32>,\n    /// Estimated completion time in milliseconds, or cold-start candidate ordinal.\n    cost: Option<u32>,\n    /// Exploration tie-break rank when probing less-sampled workers.\n    rank: Option<u32>,\n    /// Additional option fields preserved across checkpoint writes.\n    other: Map<String, Value>,\n}"]
+};
+// Snapshots from Fleet::resources() plus the internal ticket revision.
+// Columns are status, desired, observed, stopPending, revision.
+const states = {
+  "queue": ["queued", "run", "queued", false, null],
+  "place": ["running", "run", "assigned", false, null],
+  "offer": ["running", "run", "assigned", false, 0],
+  "ack": ["running", "run", "acknowledged", false, 1],
+  "run": ["running", "run", "running", false, 2],
+  "success": ["succeeded", "stop", "exited", false, 2],
+  "failure": ["failed", "stop", "exited", false, 2],
+  "cancel": ["cancelling", "stop", "running", false, 2],
+  "cancelled": ["cancelled", "stop", "exited", false, 2],
+  "early": ["cancelled", "stop", "neverStarted", false, null],
+  "lost": ["running", "run", "unknown", false, 2],
+  "timeout": ["failed", "stop", "unknown", true, 2],
+  "old": ["failed", "stop", "unknown", true, 2],
+  "stopped": ["failed", "stop", "exited", false, 2],
+  "stale": ["running", "run", "acknowledged", false, 1],
+  "restart": ["running", "run", "unknown", false, 2],
+  "resume": ["running", "run", "running", false, 3],
+  "done": ["succeeded", "stop", "exited", false, 3],
+  "interrupt": ["interrupted", "stop", "exited", false, 2],
+  "decline": ["interrupted", "stop", "neverStarted", false, null],
+  "waiting": ["queued", "run", "queued", false, null],
+  "skip": ["skipped", "stop", "neverStarted", false, null]
+};
+// Service snapshots contain lifetime, status, reserved, consumers and volume status.
+const serviceStates = {
+  "pending": ["persistent", "pending", false, null, "ready"],
+  "admit": ["persistent", "starting", true, null, "ready"],
+  "app": ["persistent", "ready", true, null, "ready"],
+  "gap": ["persistent", "unavailable", true, null, "ready"],
+  "rediscover": ["persistent", "ready", true, null, "ready"],
+  "remove": [null, null, false, null, "ready"],
+  "request": ["onDemand", "starting", true, 2, null],
+  "share": ["onDemand", "ready", true, 2, null],
+  "leave": ["onDemand", "ready", true, 1, null],
+  "last": ["onDemand", "stopping", true, 0, null],
+  "drain": ["onDemand", "stopping", true, 0, null],
+  "release": [null, null, false, null, null]
+};
+const events = {
+  pending: ["Waiting for capacity", "A job holds 4 of 5 GiB. The requested service needs 2 GiB. Its container exists but cannot start yet."],
+  admit: ["Capacity reserved", "The job exits. The hub commits a reservation for 2 cores and 2 GiB, then grants the worker permission to start this exact container."],
+  app: ["Process running", "Docker confirms that the service is running. It stays up even when no job is using it. The volume holds only disk."],
+  gap: ["Inventory missing", "A heartbeat arrived without a complete container scan. Hydra keeps the reservation and stops lending idle CPU until fresh evidence arrives."],
+  rediscover: ["Process found again", "A fresh worker scan finds the same container running. Hydra keeps the original reservation."],
+  remove: ["Removal confirmed", "The operator stops the service. A complete worker scan confirms removal. The hub releases CPU and RAM. The files remain available."],
+  request: ["Two jobs request a service", "The jobs request the same reusable workflow dependency. The hub reserves one instance. Both jobs wait for its endpoint."],
+  share: ["Endpoint ready", "The worker reports a valid endpoint. Both jobs can use the same service and share the cost of one reservation."],
+  leave: ["One job finishes", "One consumer remains. The service and its reservation stay in place."],
+  last: ["Last job finishes", "With zero consumers the hub withdraws the endpoint and stops offering the instance. The worker still needs to confirm shutdown."],
+  drain: ["Cleanup in progress", "The worker still lists the service while the process shuts down. Its capacity remains reserved."],
+  release: ["Cleanup confirmed", "A complete report omits the instance. Hydra removes the internal lease and makes capacity available again."],
+  queue: ["Job submitted", "The requested node is offline. The job waits without a reservation or an execution ticket."],
+  place: ["Capacity reserved", "Hydra reserves CPU and memory. The job status becomes Running before the worker has received the command."],
+  offer: ["Ticket issued", "The hub records a unique execution ID and revision 0 before returning the assignment. The worker must echo both."],
+  ack: ["Worker acknowledges", "The worker reports preparation with revision 0. Hydra advances to revision 1. The process may still be starting."],
+  run: ["Process confirmed", "The executor reports a live process with the current ticket. Only now does the observed state become Running."],
+  lost: ["Heartbeat expires", "After 30 seconds without a heartbeat the node is unavailable. Hydra retains the assignment because the process may still be running."],
+  timeout: ["Deadline passes", "The job fails while its worker is unreachable. Hydra keeps a stop request and blocks new work on that node until termination is confirmed."],
+  old: ["Stale exit arrives", "The worker reports exit with revision 1. Hydra requires revision 2, so the node stays blocked and the workflow result stays Failed."],
+  stopped: ["Stop confirmed", "The worker confirms termination with revision 2. Hydra removes the pending stop. The node can take new work if otherwise eligible. The failure stands."],
+  success: ["Process exits cleanly", "Exit code 0 closes this execution. Hydra releases the reservation and can schedule dependent work."],
+  failure: ["Process exits with 1", "The command returned a nonzero exit code. Hydra releases the reservation and records a failed job."],
+  cancel: ["Stop requested", "The operator cancels a delivered job. The worker last saw it running, so the reservation remains in place during cancellation."],
+  cancelled: ["Cancellation confirmed", "A matching terminal report completes cancellation. The job releases its reservation."],
+  early: ["Cancelled before delivery", "Hydra can release the reservation immediately. This workflow step never reached a worker."],
+  stale: ["Old report rejected", "A delayed exit for revision 0 arrives after the ticket advanced to 1. It cannot finish the job. The hub offers revision 1 again."],
+  restart: ["Hub restarts", "The ticket survives in storage. The hub discards live evidence and waits for fresh worker reports. No duplicate assignment is created."],
+  resume: ["Worker reconnects", "The worker finds the existing process and reports it with revision 2. Hydra accepts the observation and advances the same execution to revision 3."],
+  done: ["Process exits cleanly", "The recovered execution reports exit code 0 with revision 3. Its reservation is released."],
+  interrupt: ["Executor reports error", "The worker reports a terminal execution error. Hydra records Interrupted, distinguishing an executor failure from a command exit code."],
+  decline: ["Preflight refused", "The worker declines before preparation. Hydra excludes it and reconsiders placement. This step requires that specific node, so no eligible target remains."],
+  waiting: ["Prerequisite running", "The second step depends on the first. It stays queued without a reservation."],
+  skip: ["Prerequisite fails", "The first step exits with code 1. Hydra skips the second step without issuing an execution ticket."]
+};
+const start = ['queue','place','offer'], live = [...start,'ack','run'];
+const paths = [
+  ['Persistent service', ['pending','admit','app','gap','rediscover','remove'], 'app'],
+  ['On-demand service', ['request','share','leave','last','drain','release'], 'last'],
+  ['Offline timeout', [...live,'lost','timeout','old','stopped'], 'timeout'],
+  ['Successful job', [...live,'success'], 'run'],
+  ['Cancel while running', [...live,'cancel','cancelled'], 'cancel'],
+  ['Cancel before delivery', ['queue','place','early'], 'early'],
+  ['Stale ticket', [...start,'ack','stale','run','success'], 'stale'],
+  ['Hub restart', [...live,'restart','resume','done'], 'restart'],
+  ['Preflight refusal', [...start,'decline'], 'decline'],
+  ['Command failure', [...live,'failure'], 'failure'],
+  ['Executor error', [...live,'interrupt'], 'interrupt'],
+  ['Failed dependency', ['waiting','skip'], 'skip']
+];
+// Each scenario has one focus event. Keep the claim narrower than the trace.
+const evidence = {
+  "app": ["persistent_service_fits_node", "that a grant fits the CPU and RAM budget when the supplied free capacity is accurate.", "the grant, a missing inventory report and rediscovery of the same service."],
+  "last": ["lease_release_iff_no_consumers", "that the release decision requires zero consumers.", "that an offered service keeps its reservation until the worker confirms removal."],
+  "timeout": ["late_job_fails", "that a timed-out job fails unless a service error takes precedence.", "that a stale exit cannot clear the pending stop after a timeout."],
+  "run": ["successful_exit_iff", "the conditions for a successful exit, including a zero exit code and no cancellation or timeout.", "how assignment, worker acknowledgement and confirmed execution appear to operators."],
+  "cancel": ["immediate_cancellation_iff", "that a delivered, running workflow step cannot be cancelled immediately.", "that capacity stays reserved while the worker stops the process."],
+  "early": ["immediate_cancellation_iff", "that a queued job or an undelivered workflow step can be cancelled immediately.", "that the cancelled step never receives a ticket."],
+  "stale": ["progress_then_sequence_rejects_stale_replay", "that after progress, every later report for an older revision is ignored. At most one completion can be accepted for this ticket.", "how the hub matches a worker report to the right ticket and handles delayed messages."],
+  "restart": ["lost_contact_requeue_iff", "that loss of contact alone cannot requeue a delivered job.", "that the hub restores the saved ticket and waits for new evidence. A database or process crash is outside the Lean rule."],
+  "decline": ["preflight_retry_iff", "when a worker refusal permits a retry before preparation.", "what happens when no eligible worker remains."],
+  "failure": ["successful_exit_iff", "that a nonzero exit cannot count as success.", "that the failed job releases its reservation."],
+  "interrupt": ["successful_exit_iff", "that an execution error prevents success.", "that the hub distinguishes an executor error from a failed command."],
+  "skip": ["skip_iff_parent_failed", "that a failed prerequisite triggers a skip decision.", "that the dependent step receives no reservation or execution ticket."]
+};
+const proofSources = {
+  "skip_iff_parent_failed": "Safety.lean#L106",
+  "immediate_cancellation_iff": "Safety.lean#L117",
+  "lost_contact_requeue_iff": "Safety.lean#L122",
+  "preflight_retry_iff": "Safety.lean#L128",
+  "successful_exit_iff": "Safety.lean#L135",
+  "late_job_fails": "Safety.lean#L143",
+  "lease_release_iff_no_consumers": "Safety.lean#L174",
+  "persistent_service_fits_node": "Safety.lean#L259",
+  "progress_then_sequence_rejects_stale_replay": "Proofs/Distributed.lean#L495"
+};
+const groups = {
+  Job: 'Job JobSpec WorkflowStep Budget Constraints Environment Source Placement Lifecycle Output Listener RunnerState Kind Os Arch ProfileId Load Resources Gpu ImageBuild CacheSpec Allocation AllocationMode AllocationOption',
+  Node: 'Node Capacity NodeReport Probe Capabilities Requirements Backend Overflow',
+  Service: 'Service Lifetime ServiceStatus Reservation Request ContainerState ServiceLease ServiceSpec ServiceBudget LeasePhase',
+  Volume: 'Volume VolumeId VolumeView VolumeStatus',
+  Execution: 'Execution Ticket Status Desired Observed Observation'
+};
+const guide = {
+  AllocationOption: ["A single candidate and its estimated cost at placement time. Missing measurements remain absent.", "Allocation AllocationMode"],
+  AllocationMode: ["Hydra may use a single candidate, choose by policy or use history to estimate costs and explore alternatives.", "Allocation AllocationOption"],
+  Allocation: ["A placement records the decision and candidate estimates so that an operator can understand the choice.", "AllocationMode AllocationOption Placement"],
+  LeasePhase: ["Before delivery a withdrawn lease frees capacity immediately. After delivery, the hub waits for confirmed cleanup.", "ServiceLease Lifetime"],
+  ServiceBudget: ["The scheduler resolves each service request once for accounting. Persistent storage is already charged to the volume.", "Service Resources"],
+  ServiceSpec: ["A workflow dependency declares its runtime, mounts and requirements. Adapter-specific parameters stay with the request.", "Service ServiceBudget Resources"],
+  CacheSpec: ["The key selects a snapshot. Restore prefixes are fallbacks within the permitted cache scope.", "Environment Source"],
+  ImageBuild: ["A trusted workflow supplies a Dockerfile and declares its build inputs. The worker checks its local approval before building.", "Environment Source"],
+  Resources: ["Workflows and services use the same typed inputs. The parser translates memory units into GiB and rejects unrecognized targets.", "Budget ServiceSpec Gpu"],
+  Gpu: ["A job specifies the accelerator it needs. The worker advertises which executors can offer it.", "Resources Capabilities"],
+  ContainerState: ["The worker reports this for each persistent instance. Only a newly created container may act on a start grant. A missing inventory supplies no evidence.", "Reservation ServiceStatus"],
+  Request: ["The hub needs identity, placement and compute requirements. The launch command and image stay on the worker.", "Reservation VolumeId"],
+  Reservation: ["The hub stores a grant before the worker can start that container. Only a complete inventory from its owner can prove removal. Live state and CPU usage are transient.", "Service Request ContainerState"],
+  ServiceStatus: ["A missing report can make a service unavailable while its reservation remains. Ready reflects a running container or a validated endpoint. Applications can have their own health checks.", "Service ContainerState"],
+  Lifetime: ["Persistent services stay until the operator stops them. On-demand services stop when the last job leaves. Both keep their reservation until cleanup is confirmed.", "Service Reservation ServiceLease"],
+  Job: ['The hub stores the request, placement, lifecycle and result together. The field named other preserves extension data across versions.', 'JobSpec Lifecycle Status'],
+  JobSpec: ['A shell job needs only a command. Name and command are optional text. VolumeId and ProfileId identify different resources, so Rust catches accidental swaps.', 'Arch Os Volume Kind'],
+  VolumeId: ["Use the volume UUID in the job field volume. Hydra schedules that job on the node that owns the files.", "Volume JobSpec Environment"],
+  ProfileId: ['The worker hashes the approved profile definition to produce a 64-character ID. Changing that definition changes the ID. The hub checks that the selected worker advertised it.', 'JobSpec Kind'],
+  Arch: ['A job can request one of three CPU targets. Local workers and remote providers must match it. An unrecognized host report cannot satisfy a specific target.', 'Constraints Capabilities Overflow'],
+  WorkflowStep: ['A workflow key names a step. Its needs list identifies prerequisite steps. A failed prerequisite causes dependent work to be skipped.', 'Status'],
+  Budget: ['This is the resource request for the job and its services. Placement compares the combined demand with free capacity.', 'Load Capacity'],
+  Constraints: ['Target, OS and architecture narrow the list of nodes. The selected backend interprets runtime requirements for that job.', 'Requirements Capabilities'],
+  Environment: ['A workflow can mount named paths from worker configuration. A shell job selects its reserved volume separately through JobSpec.volume_id.', 'JobSpec Service Volume'],
+  Source: ['Repository and revision metadata identify where the work came from. A standalone shell command can leave this group empty.', 'Job'],
+  Placement: ['A local placement names a device. Remote work also names its provider, so a local machine with the same ID cannot claim it.', 'Node Overflow'],
+  Lifecycle: ['Status tracks scheduling and outcome. Placement time can precede delivery. Current intent and execution evidence are computed separately.', 'Desired Observed Execution'],
+  Output: ['Results belong to one attempt. To estimate duration, Hydra hashes the source, step, command, OS, CPU, RAM, requirements, services, device ID and execution architecture. This fingerprint lets similar runs share history. Each delivery still gets its own ticket.', 'Placement'],
+  Listener: ['A single-use listener can accept work assigned by an external system. Its activity affects local scheduling.', 'RunnerState'],
+  RunnerState: ['The most recent activity reported by a listener determines whether it can share the device.', 'Listener'],
+  Kind: ['Hydra derives the execution kind from the request. Each kind has its own eligibility and cancellation rules.', 'Backend'],
+  Os: ['These are job target systems. A Windows worker can execute Linux work through its Linux engine.', 'Node'],
+  Load: ['The job and its container services consume a combined share of the device.', 'Budget Capacity'],
+  Node: ['One inventory entry per device. Capacity belongs to the node. Each executor reports its own capabilities and readiness.', 'Probe NodeReport Overflow'],
+  Capacity: ['Budget describes the configured ceiling. Available describes what can still be placed. Missing measurements stay absent.', 'Budget'],
+  NodeReport: ['The latest worker heartbeat supplies live observations. The hub rebuilds this information after restart.', 'Node'],
+  Probe: ['A probe pairs the features of one executor with its current health. A ready executor may still lack free capacity or permission.', 'Requirements Node'],
+  Capabilities: ['Each variant describes one executor. A Linux container cannot inherit Xcode from a macOS guest on the same node. GPU memory belongs to the container variant.', 'Probe Requirements'],
+  Requirements: ['One executor must satisfy the whole request. The hub checks architecture separately, then evaluates the backend constraints.', 'Capabilities Constraints'],
+  Backend: ['The hub and worker share a target kind. The worker owns the runtime handles used for recovery, cancellation and cleanup.', 'Capabilities'],
+  Overflow: ['The hub checks the remote target, CPU architecture, local-only flag and slot limit. The provider checks its own eligibility rules and handles dispatch.', 'Placement'],
+  Service: ["Lifetime tells Hydra who keeps the service alive. Status reports what the worker can confirm. Reserved tells the scheduler whether capacity is still held.", "Lifetime ServiceStatus Reservation ServiceLease"],
+  ServiceLease: ["An internal lease tracks which jobs depend on a shared service. When the final job leaves, Hydra withdraws the endpoint and waits for worker cleanup.", "Service Lifetime"],
+  Volume: ["A volume keeps files and reserves disk on one node. The jobs and services using it request their own CPU and RAM. Removing a service leaves the files intact.", "VolumeView VolumeStatus JobSpec Service"],
+  VolumeView: ["The inventory shows the volume’s owner, state and reserved disk. The full storage record also keeps the latest error.", "Volume"],
+  VolumeStatus: ['A worker report confirms creation or deletion. Successful deletion removes the record. An error remains visible for recovery.', 'Volume'],
+  Execution: ['A delivery has one ticket. Accepted reports update the observation time. Running evidence is transient and is cleared across a hub restart.', 'Ticket Observed'],
+  Ticket: ['The ID identifies one delivery. The revision orders reports for it. Progress advances the revision, a matching terminal report closes the execution, and a stale report cannot finish it.', 'Observation Execution'],
+  Status: ['The hub records queueing, placement, cancellation and outcome here. Running means resources were assigned. For process evidence, read Observed.', 'Desired Observed Lifecycle'],
+  Desired: ['Queued and running jobs request Run. Cancelling and terminal jobs request Stop. A worker may still be carrying out that request.', 'Status Observed'],
+  Observed: ['A missing heartbeat for 30 seconds or a ticket without an update for 90 seconds makes an active execution Unknown. Neither permits automatic replay.', 'Execution Status'],
+  Observation: ['The scheduler ignores mismatched revisions and reports on closed executions. A valid update advances the ticket or finishes it.', 'Ticket']
+};
+const el = id => document.getElementById(id);
+const link = (name,label=name) => '<button class="link" data-type="'+name+'">'+label+'</button>';
+function view(showTypes) {
+  el('machine').hidden = showTypes;
+  el('types').hidden = !showTypes;
+  el('machineTab').setAttribute('aria-pressed',!showTypes);
+  el('typesTab').setAttribute('aria-pressed',showTypes);
+}
+el('typesTab').onclick = () => view(true);
+el('machineTab').onclick = () => view(false);
+let steps, position;
+function step(to) {
+  if (to < 0 || to >= steps.length) return;
+  position = to;
+  const key = steps[to];
+  el('count').textContent = (to+1)+' / '+steps.length;
+  el('prev').disabled = to===0;
+  el('next').disabled = to===steps.length-1;
+  el('event').textContent = events[key][0];
+  el('why').textContent = events[key][1];
+  Array.from(el('steps').children).forEach((li,i) => {
+    li.classList.toggle('past',i<to);
+    li.firstChild.setAttribute('aria-current',i===to?'step':'false');
+  });
+  const field = (name,value,style='') => '<div><dt>'+name+'</dt><dd class="'+style+'">'+value+'</dd></div>';
+  const service = serviceStates[key];
+  el('inspect').innerHTML = service ? link('Service','Inspect Service →') : link('Lifecycle','Inspect Lifecycle →');
+  if (service) {
+    const [lifetime,status,reserved,consumers,volume] = service;
+    el('fields').innerHTML =
+      field(link('Lifetime'),lifetime || '—')+
+      field(link('ServiceStatus','Service status'),status || 'removed',status==='ready'?'good':['unavailable','stopping'].includes(status)?'warn':'')+
+      field(link('Service','Capacity reserved'),reserved?'yes':'no')+
+      (volume ? field(link('Volume','Volume status'),volume,'good') : field(link('ServiceLease','Consumer jobs'),consumers ?? '—'));
+    return;
+  }
+  const [status,desired,observed,pending,rev] = states[key];
+  el('fields').innerHTML =
+    field(link('Status','Job status'),status,['interrupted','failed'].includes(status)?'warn':status==='succeeded'?'good':'')+
+    field(link('Desired','Desired action'),desired)+
+    field(link('Observed','Observed execution'),observed,observed==='unknown'?'warn':['running','exited'].includes(observed)?'good':'')+
+    field(link('Ticket','Ticket revision'),rev===null?'—':rev)+
+    field('Pending stop',pending?'yes':'no',pending?'warn':'');
+}
+function scenario() {
+  const [,keys,focus] = paths[el('case').selectedIndex];
+  const [theorem,rule,boundary] = evidence[focus];
+  el('rule').textContent = rule;
+  el('boundary').textContent = boundary;
+  const file = proofSources[theorem];
+  el('source').href = 'https://github.com/minusxai/hydra/blob/main/scheduler/proofs/'+file;
+  el('proof').textContent = 'scheduler/proofs/'+file+' · '+theorem;
+  steps = keys;
+  el('steps').replaceChildren();
+  keys.forEach((key,i) => {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.innerHTML = '<i></i><span>'+events[key][0]+'</span>';
+    b.setAttribute('aria-label',(i+1)+'. '+events[key][0]);
+    b.title = events[key][0];
+    b.onclick = () => step(i);
+    li.append(b);
+    el('steps').append(li);
+  });
+  step(keys.indexOf(focus));
+}
+paths.forEach(([name]) => el('case').add(new Option(name)));
+el('case').onchange = scenario;
+el('prev').onclick = () => step(position-1);
+el('next').onclick = () => step(position+1);
+el('machine').onkeydown = e => {
+  if (e.target.tagName==='SELECT' || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (['ArrowLeft','ArrowRight'].includes(e.key)) {
+    e.preventDefault();
+    step(position+(e.key==='ArrowLeft'?-1:1));
+    el('steps').children[position].firstChild.focus();
+  }
+};
+const stack = [];
+let current;
+for (const [group,names] of Object.entries(groups)) {
+  const opt = document.createElement('optgroup');
+  opt.label = group;
+  names.split(' ').forEach(name => opt.append(new Option(name)));
+  el('type').append(opt);
+  if (group!=='Execution') {
+    const b = document.createElement('button');
+    b.textContent = b.dataset.type = group;
+    el('roots').append(b);
+  }
+}
+function inspect(name,remember=true) {
+  if (remember && current && current!==name) stack.push(current);
+  current = name;
+  el('type').value = name;
+  el('back').disabled = !stack.length;
+  for (const b of el('roots').children) {
+    b.setAttribute('aria-pressed',groups[b.dataset.type].split(' ').includes(name) ||
+      (b.dataset.type==='Job' && groups.Execution.split(' ').includes(name)));
+  }
+  const [path,line,source] = types[name];
+  el('file').textContent = path+':'+line;
+  el('comments').disabled = !source.includes('///');
+  el('note').textContent = guide[name][0];
+  el('code').innerHTML = source.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+    .replace(/^ +\/\/\/.*\n|\b[A-Za-z_]\w*\b/gm, word => {
+      if (word.startsWith(' ')) return '<span class="comment">'+word+'</span>';
+      if (word==='struct' || word==='enum') return '<span class="keyword">'+word+'</span>';
+      return word!==name && Object.hasOwn(types,word) ? link(word) : word;
+    });
+  el('related').innerHTML = '<small>Related</small>'+guide[name][1].split(' ').map(n=>link(n)).join('');
+}
+el('comments').onchange = e => el('code').classList.toggle('compact',!e.target.checked);
+el('back').onclick = () => {if (stack.length) inspect(stack.pop(),false)};
+el('type').onchange = e => inspect(e.target.value);
+document.addEventListener('click', e => {
+  const name = e.target.dataset.type;
+  if (!name) return;
+  inspect(name);
+  view(true);
+  if (!e.target.isConnected || e.target.closest('[hidden]')) el('type').focus({preventScroll:true});
+});
+scenario();
+inspect('Service');
+view(true);
+</script>
+</body>
+</html>

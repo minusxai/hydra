@@ -1,0 +1,2 @@
+# Keep proof inputs, embedded fixtures and shell scripts byte-identical on Windows.
+* text=auto eol=lf

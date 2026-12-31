@@ -1,0 +1,75 @@
+# A trusted hub dispatches one already-placed job. No PR or push trigger.
+name: Hydra executor
+run-name: Hydra ${{ inputs.nonce }}
+on:
+  workflow_dispatch:
+    inputs:
+      nonce:
+        type: string
+        required: true
+      revision:
+        type: string
+        required: false
+      command:
+        type: string
+        required: true
+      cpu:
+        type: string
+        required: true
+      ram:
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  execute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Validate assignment
+        shell: bash
+        env:
+          ELIGIBLE: ${{ github.event.repository.private && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+          NONCE: ${{ inputs.nonce }}
+          REVISION: ${{ inputs.revision }}
+          CPU: ${{ inputs.cpu }}
+          RAM: ${{ inputs.ram }}
+        run: |
+          [[ "$ELIGIBLE" == true ]]
+          [[ "$NONCE" =~ ^[a-f0-9-]{36}$ ]]
+          [[ -z "$REVISION" || "$REVISION" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$CPU" =~ ^[12]$ && "$RAM" =~ ^[1-5]$ ]]
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: inputs.revision != ''
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+          path: source
+      - name: Run isolated job
+        shell: bash
+        env:
+          COMMAND: ${{ inputs.command }}
+          REVISION: ${{ inputs.revision }}
+          CPU: ${{ inputs.cpu }}
+          RAM: ${{ inputs.ram }}
+        run: |
+          mounts=()
+          if [[ -n "$REVISION" ]]; then
+            [[ "$(git -C source rev-parse HEAD)" == "$REVISION" ]]
+            git -C source archive "$REVISION^{tree}" > source.tar
+            mounts=(-v "$PWD/source.tar:/source.tar:ro")
+          fi
+          # Keep the runner's credentials, environment, network and workflow
+          # command parser outside the submitted shell's execution boundary.
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          echo "::stop-commands::$marker"
+          trap 'echo; echo "::$marker::"' EXIT
+          printf %s "$COMMAND" | base64 -d | docker run --rm -i --init \
+            --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+            --user=1000:1000 --pids-limit=128 --cpus="$CPU" --memory="${RAM}g" --memory-swap="${RAM}g" \
+            --tmpfs /tmp:rw,size=128m --tmpfs /work:rw,exec,size=1g,uid=1000,gid=1000 \
+            "${mounts[@]}" -w /work -e HOME=/work node:22.23.4-bookworm-slim sh -ec '
+              cat > /tmp/command
+              if [ -f /source.tar ]; then tar -xf /source.tar --no-same-owner --no-same-permissions; fi
+              exec sh /tmp/command
+            '

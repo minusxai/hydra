@@ -1,0 +1,105 @@
+name: Release checks
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  rust:
+    name: Rust (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            label: linux-x64
+            exe: debug/hydra
+          - os: macos-15
+            label: darwin-arm64
+            exe: debug/hydra
+          - os: windows-latest
+            label: win32-x64
+            exe: x86_64-pc-windows-msvc/debug/hydra.exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use the Windows release target for tests
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "CARGO_BUILD_TARGET=x86_64-pc-windows-msvc" >> "$GITHUB_ENV"
+      - name: Check Rust formatting and lints
+        if: runner.os == 'Linux'
+        run: |
+          for crate in scheduler native; do
+            cargo fmt --manifest-path "$crate/Cargo.toml" --check
+            cargo clippy --locked --manifest-path "$crate/Cargo.toml" --all-targets -- -D warnings
+          done
+      - name: Test scheduler decisions
+        shell: bash
+        run: cargo test --locked --manifest-path scheduler/Cargo.toml
+      - name: Test native services and platform checks
+        shell: bash
+        run: cargo test --locked --manifest-path native/Cargo.toml
+      - name: Build binary and check version output
+        shell: bash
+        env:
+          EXE: ${{ matrix.exe }}
+        run: |
+          cargo build --locked --manifest-path native/Cargo.toml --bin hydra
+          version=$(awk -F'"' '/^version *=/{print $2; exit}' native/Cargo.toml)
+          out=$("native/target/${EXE}" --version)
+          echo "$out"
+          [[ "$out" == "hydra $version" ]]
+
+  dashboard:
+    name: Dashboard browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the offline resource reference
+        run: |
+          python3 scripts/update-state-model.py
+          git diff --exit-code -- docs/state-model.html
+      - name: Run headless dashboard fixture checks
+        shell: bash
+        run: scripts/test-dashboard.sh
+
+  docker-integration:
+    name: Docker integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pull test container images
+        shell: bash
+        run: |
+          docker pull node:22.23.4-bookworm-slim
+          docker pull redis:7-alpine
+          docker pull postgres:17-alpine
+          docker pull "$(awk -F'"' '/^pub const RUNNER_IMAGE:/ {print $2}' native/src/worker.rs)"
+      - name: Build Bookworm-compatible Linux relay and smoke-test in job image
+        shell: bash
+        run: |
+          scripts/build-linux.sh "$RUNNER_TEMP/relay"
+          echo "HYDRA_TEST_RELAY=$RUNNER_TEMP/relay/release/hydra" >> "$GITHUB_ENV"
+      - name: Run Docker integration tests including listener and crash recovery
+        shell: bash
+        env:
+          HYDRA_TEST_DOCKER: default
+        run: |
+          cargo test --locked --manifest-path native/Cargo.toml --lib --test network --test applications docker_ -- --ignored --test-threads=1

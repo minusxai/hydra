@@ -1,0 +1,3 @@
+# The Windows client must start on a fresh machine without the VC++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

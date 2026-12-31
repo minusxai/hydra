@@ -1,0 +1,566 @@
+<!-- Appended to the dashboard by scripts/test-dashboard.sh in a fresh browser profile. -->
+<script>
+(async () => {
+  const tests=[]
+  function test(name,body){tests.push({name,body})}
+  function check(ok,description){if(!ok)throw Error(description)}
+  function equal(value,expected){
+    check(JSON.stringify(value)===JSON.stringify(expected),'Expected '+JSON.stringify(expected)+', got '+JSON.stringify(value))
+  }
+  const html=id=>$(id).innerHTML
+  function contains(id,...parts){
+    for(const part of parts)check(html(id).includes(part),id+' is missing '+part)
+  }
+  function excludes(id,part){check(!html(id).includes(part),id+' unexpectedly contains '+part)}
+  const item=(job={},devices=[])=>({
+    hostedEnabled:true,volumes:[],services:[],devices,
+    workflows:[{id:'run',jobs:['job'],name:'Example'}],
+    jobs:[{id:'job',workflow:'run',key:'test',name:'test',needs:[],status:'running',...job}]
+  })
+  function display(data){
+    state=data
+    tab='all'
+    workflowId='run'
+    logId='job'
+    logRecord=workflowRecord=null
+    $('workflowRun').open=$('logs').open=true
+    fleet();overview();workflows();jobs()
+  }
+
+  test('The browser decodes example commands once',()=>{
+    const example=document.createElement('pre')
+    example.innerHTML='&amp;gt; &amp;&amp; &gt;'
+    equal(example.textContent,'&gt; && >')
+    check($('cacheExample').textContent.includes('mkdir -p .cache && echo ready > .cache/status'),'Cache command is not copyable')
+  })
+
+  test('Capabilities and service placements show portable names without host paths',()=>{
+    display(item({
+      os:'linux',device:'worker',requires:{arch:'arm64',disk:4},serviceDevices:{model:'host'},
+      services:{model:{image:'native://llama',options:'private-options',requires:{gpuMemory:24},reuse:true}}
+    },[
+      {id:'worker',name:'Worker',online:true,workflowVersion:1},
+      {id:'host',name:'Mac <one>',online:true,workflowVersion:1,gpuReserved:24,capabilities:{
+        tart:{arch:'arm64',xcode:'26.6'},transport:true,volumes:['models'],
+        accelerator:{gpu:'metal',gpuMemory:32,freeGpuMemory:8,llama:true,models:['private-model','models:/tiny.gguf']}
+      }}
+    ]))
+    contains('fleet','Metal','24 GiB reserved','Xcode 26.6','models:/tiny.gguf')
+    for(const id of ['jobs','workflowJobs','meta'])contains(id,'model on Mac &lt;one&gt;')
+    contains('meta','24 GiB GPU','arm64')
+    for(const id of ['fleet','meta']){
+      excludes(id,'private-model');excludes(id,'private-options')
+      equal($(id).querySelector('one'),null)
+    }
+  })
+
+  test('Placement, stale reasons and safe links to hosted logs',()=>{
+    display(item({status:'queued',waiting:'No <GPU> available'}))
+    for(const id of ['jobs','workflowJobs','meta'])contains(id,'No &lt;GPU&gt; available')
+    const url='https://github.com/org/project/actions/runs/1'
+    display(item({device:'github',hosted:{status:'in_progress'},url,waiting:'outdated'}))
+    contains('workflowHint','GitHub')
+    equal($('hostedHint').hidden,false)
+    contains('jobs','GitHub-hosted')
+    contains('meta','View GitHub logs')
+    equal($('meta').querySelector('a').href,url)
+    contains('workflowJobs','GitHub · in progress')
+    excludes('jobs','outdated');excludes('meta','outdated')
+    display(item({device:'github',url:'https://github.com.example.org/'}))
+    equal($('meta').querySelector('a'),null)
+  })
+
+  test('Jobs on a device that cannot run them say why',()=>{
+    const offline={id:'n1',name:'Mini <1>',online:false,seen:1}
+    const broken={id:'n2',name:'Tower',online:true,workflowVersion:1,linuxError:'Docker is not running'}
+    const shell={workflow:undefined,name:'Shell job'}
+    const says=(job,text)=>{
+      display(item(job,[offline,broken]))
+      for(const id of ['jobs','meta'])contains(id,text)
+    }
+    says({...shell,status:'queued',device:'n1'},'Waiting · Mini &lt;1&gt; is offline')
+    says({...shell,status:'queued',device:'n2',volume:'w'},'Waiting · Containers unavailable on Tower')
+    says({device:'n1'},'<small>Mini &lt;1&gt; is offline')
+    contains('workflowJobs','Mini &lt;1&gt; is offline')
+    says({device:'n2'},'<small>Containers unavailable on Tower')
+    for(const job of [{os:'macos'},{repoId:7},{profile:'p'}]){
+      display(item({device:'n2',...job},[broken]))
+      excludes('jobs','Containers unavailable')
+    }
+  })
+
+  test('Time limits and errors are visible while a job stops and after it ended',()=>{
+    display(item({status:'cancelling',timedOut:20}))
+    for(const id of ['jobs','workflowJobs','meta'])contains(id,'Over its time limit, stopping')
+    const late='Timed out after 20 minutes'
+    display(item({status:'failed',timedOut:20,error:late}))
+    for(const id of ['jobs','workflowJobs','meta'])equal(html(id).split(late).length,2)
+    display(item({status:'interrupted',error:'Image <missing>'}))
+    contains('workflowJobs','Image &lt;missing&gt;')
+    display(item({status:'succeeded'}))
+    excludes('workflowJobs','class="red"')
+  })
+
+  test('Reasons use device names and a device without containers offers no container work',()=>{
+    const devices=[
+      {id:'n2',name:'Tower',online:true,workflowVersion:1,linuxError:'Docker is not running'},
+      {id:'n3',name:'Laptop',online:true,workflowVersion:1}
+    ]
+    const data=item({status:'queued',rejected:{n3:'no tool'},
+      waiting:'Waiting for capacity · n3 — no tool · Containers unavailable on n2'},devices)
+    data.volumes=[{id:'w',name:'dev',device:'n2',status:'ready',disk:1}]
+    display(data)
+    for(const id of ['jobs','workflowJobs','meta'])contains(id,'Laptop — no tool','Containers unavailable on Tower')
+    for(const id of ['jobs','workflowJobs','meta'])for(const raw of ['n3 —','on n2'])excludes(id,raw)
+    contains('fleet','Containers unavailable')
+    equal($('workflowHint').textContent,'Workflow destinations · Laptop, GitHub-hosted fallback')
+    volumes()
+    equal($('volumes').querySelector('[data-run]').disabled,true)
+    for(const [id,off] of [['n2',true],['n3',false]]){
+      inspectId=id
+      inspect()
+      for(const action of ['compose','create'])equal($('deviceDetails').querySelector('[data-'+action+']').disabled,off)
+    }
+    compose('volume')
+    equal(Array.from(field.device.options,o=>o.value),['n3'])
+    $('create').close()
+    data.devices=[devices[0]]
+    render()
+    equal($('add').disabled,true)
+    equal($('quickVolume').disabled,true)
+  })
+
+  test('A volume reserves disk and its jobs request compute independently',async()=>{
+    const data=item({},[{id:'n',name:'Tower',online:true,diskFree:10,ramFree:6,free:3}])
+    data.volumes=[{id:'vol',name:'Project',device:'n',disk:8,status:'ready'}]
+    display(data)
+    volumes()
+    contains('volumes','8 GB disk','vol')
+    excludes('volumes','cores')
+    excludes('volumes','RAM')
+    const calls=[]
+    const original=window.fetch
+    window.fetch=async(url,options)=>{
+      calls.push([url,JSON.parse(options.body)])
+      return {ok:false,json:async()=>({error:'Simulated rejection'})}
+    }
+    try{
+      const submit=()=>form.onsubmit({preventDefault(){}})
+      compose('volume')
+      equal(field.cpu.disabled,true)
+      equal(field.ram.disabled,true)
+      equal(field.disk.disabled,false)
+      field.name.value='New files'
+      field.disk.value='4'
+      await submit()
+      equal(calls.pop(),['/api/volumes',{name:'New files',device:'n',disk:4}])
+      $('create').close()
+      $('volumes').querySelector('[data-run]').click()
+      equal(field.volume.value,'vol')
+      equal(field.cpu.disabled,false)
+      equal(field.ram.disabled,false)
+      equal(field.disk.disabled,true)
+      equal($('deviceLabel').hidden,true)
+      contains('hint','Tower','3 cores free','6 GB RAM free')
+      field.name.value='Build'
+      field.cpu.value='2'
+      field.ram.value='3'
+      field.command.value='pwd'
+      await submit()
+      equal(calls.pop(),['/api/jobs',{name:'Build',device:'n',cpu:2,ram:3,command:'pwd',volume:'vol'}])
+      field.volume.value=''
+      field.volume.onchange()
+      equal($('deviceLabel').hidden,false)
+      await submit()
+      equal(calls.pop(),['/api/jobs',{name:'Build',device:'',cpu:2,ram:3,command:'pwd'}])
+    }finally{
+      window.fetch=original
+      $('create').close()
+    }
+  })
+
+  test('Services share an inventory across lifetimes and protect mounted volumes',()=>{
+    const data=item({device:'local',leases:{model:'a'}},[{id:'local',name:'Worker',online:true}])
+    data.volumes=[{id:'v',name:'Files',device:'local',disk:4,status:'ready'}]
+    const managed={node:'local',name:'App <one>',volume:'v',lifetime:'persistent',status:'ready',reserved:true,cpu:3,ram:4}
+    const onDemand={node:'local',name:'model',lifetime:'onDemand',consumers:2,status:'starting',reserved:true,cpu:2,ram:1}
+    data.services=[managed,onDemand]
+    display(data)
+    services()
+    volumes()
+    contains('services','Persistent','App &lt;one&gt;','Volume · Files','3 CPU · 4 GB RAM','Starting','On demand · 2 jobs')
+    contains('volumes','In use · App &lt;one&gt;')
+    equal($('pairService').hidden,true)
+    equal($('pairService').textContent,'')
+    equal($('volumes').querySelector('[data-delete]').disabled,true)
+    contains('workflowJobs','Preparing services')
+    onDemand.status='ready'
+    data.serviceAction={label:'Pair app',title:'Pair with App',instructions:'Paste this token.',copyLabel:'Copy token'}
+    data.jobs[0].delivered=true
+    display(data)
+    services()
+    equal($('pairService').hidden,false)
+    equal($('pairService').textContent,'Pair app')
+    contains('fleet','Ready · On demand · 2 jobs')
+    excludes('meta','Preparing services')
+    onDemand.status='stopping'
+    onDemand.consumers=0
+    data.services=[onDemand]
+    display(data)
+    volumes()
+    services()
+    equal($('volumes').querySelector('[data-delete]').disabled,false)
+    contains('services','Stopping','On demand · 0 jobs')
+    data.jobs[0].volume='v'
+    data.devices[0].online=false
+    volumes()
+    services()
+    contains('services','Host offline','Capacity reserved')
+    equal($('volumes').querySelector('[data-delete]').disabled,true)
+  })
+
+  test('Optional service action stays hidden when disabled and rejects untrusted HTML or URLs',async()=>{
+    const original=window.fetch
+    let fetches=0
+    window.fetch=async()=>{fetches++;return {ok:true,json:async()=>({code:'unused'})}}
+    try{
+      const data=item({},[{id:'local',name:'Worker',online:true}])
+      data.services=[{node:'local',name:'Pending app',lifetime:'persistent',status:'pending',reserved:false,cpu:2,ram:2}]
+      data.volumes=[{id:'v2',name:'Node volume',node:'local',disk:5,status:'ready'}]
+      display(data)
+      services()
+      volumes()
+      contains('services','Pending app','Awaiting capacity')
+      contains('volumes','Node volume','Worker')
+      equal($('pairService').hidden,true)
+      equal($('pairService').textContent,'')
+      await openServiceAction({protocol:'http:',hostname:'fleet',port:''})
+      equal(fetches,0)
+      equal($('pairing').open,false)
+
+      // Untrusted URLs, invalid ports and malformed alias hosts are rejected.
+      equal(safeActionUrl({label:'Open',url:'javascript:alert(1)'},{protocol:'http:',hostname:'fleet',port:''}),null)
+      equal(safeActionUrl({label:'Open',href:'https://evil.example/'},{protocol:'http:',hostname:'fleet',port:''}),null)
+      equal(safeActionUrl({label:'Open',port:0},{protocol:'http:',hostname:'fleet',port:''}),null)
+      equal(safeActionUrl({label:'Open',port:70000},{protocol:'http:',hostname:'fleet',port:''}),null)
+      equal(safeActionUrl({label:'Open',port:'3030'},{protocol:'http:',hostname:'fleet',port:''}),null)
+      equal(safeActionUrl({label:'Open',port:3030,aliasHost:'hydra'},{protocol:'file:',hostname:'',port:''}),null)
+      equal(safeActionUrl({label:'Open',port:3030,aliasHost:'hydra'},{protocol:'http:',hostname:'100.64.0.2',port:'8787'}),'http://hydra:3030/')
+      equal(safeActionUrl({label:'Open',port:3030,aliasHost:'hydra'},{protocol:'http:',hostname:'fleet',port:''}),'http://fleet:3030/')
+      equal(safeActionUrl({label:'Open',port:3030,aliasHost:'evil.example/path'},{protocol:'http:',hostname:'100.64.0.2',port:'8787'}),'http://100.64.0.2:3030/')
+
+      // Action metadata renders strictly as text, never HTML.
+      const scriptText='<scr'+'ipt>bad()</scr'+'ipt>'
+      data.serviceAction={
+        label:'<b>Action</b>',
+        title:'<img src=x onerror=alert(1)>',
+        instructions:scriptText,
+        copyLabel:'Copy <secret>',
+        open:{label:'Open <i>app</i>',port:3030,aliasHost:'hydra'}
+      }
+      window.fetch=async(url,options)=>{
+        equal(url,'/api/pair')
+        equal(options.method,'POST')
+        equal(options.headers['X-Hydra'],'1')
+        return {ok:true,json:async()=>({code:'<token-1>'})}
+      }
+      services()
+      equal($('pairService').hidden,false)
+      equal($('pairService').textContent,'<b>Action</b>')
+      equal($('pairService').querySelector('b'),null)
+      await openServiceAction({protocol:'http:',hostname:'100.64.0.2',port:'8787'})
+      equal($('pairTitle').textContent,'<img src=x onerror=alert(1)>')
+      equal($('pairTitle').querySelector('img'),null)
+      equal($('pairInstructions').textContent,scriptText)
+      equal($('pairInstructions').querySelector('script'),null)
+      equal($('pairOpen').hidden,false)
+      equal($('pairOpen').href,'http://hydra:3030/')
+      equal($('pairOpen').textContent,'Open <i>app</i>')
+      equal($('pairOpen').querySelector('i'),null)
+      equal($('pairToken').textContent,'<token-1>')
+      equal($('copyToken').disabled,false)
+    }finally{
+      $('pairing').close()
+      window.fetch=original
+    }
+  })
+
+  test('Sensitive pairing tokens clear on close, error, disable and stale responses',async()=>{
+    const original=window.fetch
+    try{
+      const data=item({},[{id:'local',name:'Worker',online:true}])
+      data.serviceAction={label:'Pair service',title:'Pair with service',instructions:'Keep private.',copyLabel:'Copy token'}
+      display(data)
+      services()
+
+      // Stale in-flight response after close must not write the token.
+      let resolveFirst
+      window.fetch=()=>new Promise(r=>{resolveFirst=r})
+      const first=openServiceAction({protocol:'http:',hostname:'fleet',port:''})
+      equal($('pairing').open,true)
+      equal($('copyToken').disabled,true)
+      const closed=new Promise(r=>$('pairing').addEventListener('close',r,{once:true}))
+      $('pairing').close()
+      await closed
+      equal($('pairToken').textContent,'')
+      equal($('pairToken').hidden,true)
+      resolveFirst({ok:true,json:async()=>({code:'stale-secret'})})
+      await first
+      equal($('pairToken').textContent,'')
+      equal($('pairToken').hidden,true)
+      equal($('copyToken').disabled,true)
+
+      // Closing via dialog Close button clears token synchronously.
+      window.fetch=async()=>({ok:true,json:async()=>({code:'close-button-secret'})})
+      await openServiceAction({protocol:'http:',hostname:'fleet',port:''})
+      equal($('pairToken').textContent,'close-button-secret')
+      $('pairing').querySelector('[data-close]').click()
+      equal($('pairToken').textContent,'')
+      equal($('pairToken').hidden,true)
+      equal($('copyToken').disabled,true)
+
+      // Failed request clears token, keeps copy disabled and shows alert.
+      window.fetch=async()=>({ok:false,status:503,json:async()=>({error:'Pairing is unavailable. Check the service.'})})
+      await openServiceAction({protocol:'http:',hostname:'fleet',port:''})
+      equal($('pairToken').textContent,'')
+      equal($('pairToken').hidden,true)
+      equal($('copyToken').disabled,true)
+      equal($('pairing').querySelector('[role=alert]').textContent,'Pairing is unavailable. Check the service.')
+
+      // Active token clears immediately when pairing becomes disabled on refresh.
+      window.fetch=async()=>({ok:true,json:async()=>({code:'live-secret'})})
+      await openServiceAction({protocol:'http:',hostname:'fleet',port:''})
+      equal($('pairToken').textContent,'live-secret')
+      equal($('copyToken').disabled,false)
+      delete data.serviceAction
+      render()
+      equal($('pairService').hidden,true)
+      equal($('pairing').open,false)
+      equal($('pairToken').textContent,'')
+      equal($('pairToken').hidden,true)
+      equal($('copyToken').disabled,true)
+      equal($('pairOpen').getAttribute('href'),null)
+    }finally{
+      $('pairing').close()
+      window.fetch=original
+    }
+  })
+
+  test('Resource matrix shows loans, sortable columns and an inspectable breakdown',()=>{
+    const data=item({},[
+      {id:'one',name:'Laptop',online:true,cpu:8,used:3,reserved:4,free:3,borrowed:1,lendable:2,ram:10,ramFree:3,disk:40,diskFree:23,
+        gpuReserved:5,capabilities:{accelerator:{gpu:'cuda',gpuMemory:12,freeGpuMemory:8}}},
+      {id:'two',name:'Two',online:true,inferenceOnly:true,cpu:6,free:6},
+      {id:'three',name:'Three',online:false,cpu:40,free:40}
+    ])
+    data.volumes=[{id:'v',device:'one',disk:16}]
+    data.services=[{node:'one',volume:'v',name:'App',lifetime:'persistent',status:'ready',reserved:true,cpu:4,ram:5},
+      {node:'one',name:'Waiting',lifetime:'persistent',status:'pending',reserved:false,cpu:2,ram:2}]
+    display(data)
+    const select=selector=>$('fleet').querySelector(selector)
+    for(const key of ['cpu','ram','gpu','disk'])check(select('[data-sort="'+key+'"]'),'Missing '+key+' sort control')
+    contains('fleet','3 of 8 cores free','1 borrowed','2 lendable','3 of 10 GB free','8 of 12 GiB free','23 of 40 GB free','Inference only')
+    excludes('fleet','40 of 40 cores')
+    select('[data-resource="ram"]').click()
+    check($('inspector').open,'Expected device inspector')
+    contains('deviceDetails','5 GB persistent services')
+    contains('fleet','16 GB volumes','1 core persistent services')
+    $('inspector').close()
+    select('[data-sort="cpu"]').click()
+    const order=()=>Array.from($('fleet').querySelectorAll('.hostRow'),b=>b.dataset.inspect)
+    equal(order(),['two','one','three'])
+    contains('fleet','aria-sort="descending"')
+    select('[data-sort="cpu"]').click()
+    equal(order(),['one','two','three'])
+    contains('fleet','aria-sort="ascending"')
+  })
+
+  test('Zero GPU memory differs from missing readings. Icons use explicit hardware hints.',()=>{
+    const gpu={gpu:'cuda',gpuMemory:16}
+    display(item({},[
+      {id:'a',name:'DGX Spark',online:true,capabilities:{accelerator:gpu}},
+      {id:'b',name:'MacBook',online:true,capabilities:{accelerator:{...gpu,freeGpuMemory:0}}},
+      {id:'c',name:'Windows PC',online:true,os:'win32'},
+      {id:'d',name:'Linux',arch:'arm64',online:true}
+    ]))
+    equal((html('fleet').match(/0 of 16 GiB free/g)||[]).length,1)
+    for(const icon of ['spark','laptop','desktop','server'])contains('fleet','data-icon="'+icon+'"')
+  })
+
+  test('Listeners do not inflate active CI duration or job count',()=>{
+    const data=item({runner:'org/project',runnerState:'idle',name:'GitHub runner · org/project',started:Date.now()-60000})
+    display(data)
+    equal($('activeCount').textContent,'0')
+    contains('jobs','Listening')
+    check(historyRows('jobs',state.jobs).includes('Runner uptime · 1m'),'Missing current runner uptime')
+    contains('meta','uptime')
+    const archive=historyRows('jobs',[{id:'older',name:data.jobs[0].name,status:'succeeded',started:1000,ended:15301000}])
+    check(archive.includes('Runner uptime · 4h 15m')&&archive.includes('Runner exited')&&!archive.includes('succeeded'),'Listener exit shown as CI result')
+    $('tabs').querySelector('[data-tab=active]').click()
+    excludes('jobs','org/project')
+    data.jobs[0].runnerState='busy'
+    display(data)
+    equal($('activeCount').textContent,'1')
+  })
+
+  test('Cache inventory reflects pending operations and escapes user content',()=>{
+    const entry={id:'entry',scope:'example/<repo>',paths:['some/path'],bytes:2048,lastUsed:10,hits:2,key:'key <p>',busy:true}
+    const data=item({cacheResults:[{key:entry.key,hit:'partial',restoreMs:4,bytes:2048}]},[
+      {id:'w',name:'Worker',online:true,cache:{budgetBytes:1048576,hits:6,misses:2,entries:[entry]},storage:{imagesBytes:2**30,buildCacheBytes:1024,buildReclaimableBytes:0}}
+    ])
+    display(data)
+    $('cachesPage').hidden=false
+    caches()
+    contains('cacheSummary','75%')
+    contains('cacheHosts','Docker · 1 GiB images')
+    contains('entries','example/&lt;repo&gt;','key &lt;p&gt;')
+    contains('meta','Partial hit · 2 KiB restored · 4 ms')
+    const remove=()=>$('entries').querySelector('[data-cache-op=entry]')
+    equal(remove().disabled,true)
+    entry.busy=false
+    caches()
+    equal(remove().disabled,false)
+    data.devices[0].cachePolicy={pending:true,budgetBytes:1048576}
+    caches()
+    equal(remove().disabled,true)
+  })
+
+  function historyFixture(query){
+    display(item())
+    const calls=[]
+    window.fetch=async(url,options)=>{
+      equal(url,'/api/history')
+      equal(options.method,'POST')
+      equal(options.headers['X-Hydra'],'1')
+      const params=JSON.parse(options.body)
+      calls.push(params)
+      return {ok:true,json:async()=>query(params)}
+    }
+    return calls
+  }
+  test('History navigates by cursor and search resets the page',async()=>{
+    const calls=historyFixture(({before,q})=>({
+      items:[{name:q||(before?'Older':'Newest'),id:'old',status:'failed',device:'host',created:1,started:2,ended:1502}],
+      next:before?null:55
+    }))
+    await openArchive('jobs',undefined,'Job history')
+    contains('archiveRows','Newest','1.5s','failed')
+    equal($('archiveNewer').disabled,true)
+    await $('archiveOlder').onclick()
+    equal($('archiveOlder').disabled,true)
+    contains('archiveRows','Older')
+    await $('archiveNewer').onclick()
+    await $('archiveOlder').onclick()
+    $('archiveQuery').value=' <job> '
+    let flush
+    const timer=window.setTimeout
+    window.setTimeout=fn=>{flush=fn}
+    try{$('archiveQuery').dispatchEvent(new Event('input'))}finally{window.setTimeout=timer}
+    await flush()
+    equal(calls,[{kind:'jobs'},{kind:'jobs',before:55},{kind:'jobs'},{kind:'jobs',before:55},{kind:'jobs',q:'<job>'}])
+    contains('archiveRows','&lt;job&gt;')
+    equal($('archiveNewer').disabled,true)
+  })
+
+  test('Archived workflows and logs survive live refresh and show actual and predicted times',async()=>{
+    const job={id:'past',name:'Test',workflow:'previous',device:'host',key:'build',status:'succeeded',
+      created:1000,started:1200,ended:3400,log:'complete',telemetry:{executionMs:1800,peakCpuPct:126,peakMemoryBytes:2**20},
+      events:[{at:1200,device:'host',status:'running',reason:'<unsafe>'}],samples:[{at:1300,cpuPct:126}],
+      allocation:{mode:'estimate',options:[{device:'host',samples:4,cost:2500}]}}
+    const record={item:{id:'previous',status:'succeeded',jobs:[job.id],name:'Past workflow'},jobs:[job]}
+    historyFixture(({kind})=>kind==='workflows'?record:{item:job})
+    $('workflowRun').open=$('logs').open=false
+    await openRecord('workflows','previous')
+    await openRecord('jobs','past')
+    jobs();workflows()
+    equal($('workflowTitle').textContent,'Past workflow')
+    contains('workflowJobs','data-log="past"')
+    equal($('output').textContent,'complete')
+    contains('meta','2.2s','2.5s','200 ms','Execution 1.8s','126%','1 MiB','&lt;unsafe&gt;','data-samples="past"')
+    equal($('stop').hidden,true)
+    equal($('stopWorkflow').hidden,true)
+  })
+
+  test('Device and job measurements distinguish missing values and zeros',async()=>{
+    const calls=historyFixture(()=>({items:[{at:1000,cpuPct:0,cacheBytes:2048},{at:900,memoryBytes:1024}],next:12}))
+    await openMeasurements('devices','worker','Worker')
+    contains('measurementsRows','CPU · peak 0%','2 KiB','<td>—</td>')
+    await $('measurementsOlder').onclick()
+    await openMeasurements('samples','job','Job')
+    equal(calls,[{kind:'devices',id:'worker'},{kind:'devices',id:'worker',before:12},{kind:'samples',id:'job'}])
+  })
+
+  test('Setup selects approved native platforms, persists selection and disables unavailable commands',()=>{
+    const targets=['darwin-arm64','darwin-x64','linux-arm64','linux-x64','win32-x64']
+    const ip='100.64.0.2'
+    state={...item(),hubIP:ip,clientTargets:[...targets,'constructor','<img>']}
+    $('setupButton').click()
+    const select=$('clientPlatform')
+    equal(Array.from(select.options,o=>o.value),targets)
+    for(const target of targets){
+      select.value=target
+      select.dispatchEvent(new Event('change'))
+      connections()
+      equal(select.value,target)
+      const win=target==='win32-x64',exe=win?'.\\hydra.exe':'./hydra'
+      const join=$('joinCmd').textContent
+      check(join.includes('http://'+ip+':8787/hydra-client/'+target+' '),'Incorrect download URL for '+target)
+      if(win) equal(join,'curl.exe -fsSL --max-redirs 0 http://'+ip+':8787/hydra-client/win32-x64 -o hydra.exe; if ($LASTEXITCODE -eq 0) { .\\hydra.exe client install '+ip+' }')
+      else equal(join,'curl -fsS http://'+ip+':8787/hydra-client/'+target+' -o hydra && chmod 700 hydra && '+exe+' client install '+ip)
+      equal($('statusCmd').textContent,exe+' client status '+ip)
+      equal($('joinCmd').nextElementSibling.disabled,false)
+      equal($('statusCmd').nextElementSibling.disabled,false)
+      equal($('packClient').hidden,true)
+    }
+    state.clientTargets=['linux-x64']
+    connections()
+    equal(select.value,'linux-x64')
+    state.clientTargets=[]
+    connections()
+    equal($('joinCmd').nextElementSibling.disabled,true)
+    equal($('statusCmd').nextElementSibling.disabled,true)
+    equal($('packClient').hidden,false)
+    equal($('joinCmd').textContent,'No builds available')
+    for(const address of ['127.0.0.1','100.64.1.5']){
+      $('peerAddress').value=address
+      $('peerAddress').dispatchEvent(new Event('input'))
+      equal($('allowCmd').nextElementSibling.disabled,address==='127.0.0.1')
+    }
+    equal($('allowCmd').textContent,'hydra setup allow 100.64.1.5')
+  })
+
+  test('NetBird enrollment binds both public keys and clears stale commands',()=>{
+    const key='B'.repeat(42)+'A='
+    state={...item(),networkProvider:'netbird',hubIP:'100.70.0.1',hubKey:key,clientTargets:['linux-x64']}
+    connections()
+    equal($('keyField').hidden,false)
+    check($('joinCmd').textContent.endsWith(" --provider netbird --key '"+key+"'"),'Missing pinned key')
+    $('peerAddress').value='100.70.0.2'
+    $('peerKey').value=key
+    $('peerKey').oninput()
+    equal($('allowCmd').textContent,"hydra setup allow 100.70.0.2 --key '"+key+"'")
+    state.hubKey=$('peerKey').value=key+' && false'
+    connections()
+    for(const id of ['allowCmd','joinCmd','statusCmd']){
+      equal($(id).nextElementSibling.disabled,true)
+      check(!$(id).textContent.includes(key),'Old key still visible')
+    }
+    state.networkProvider='tailscale'
+    connections()
+    equal($('keyField').hidden,true)
+    check($('prepVpn').textContent.includes('Tailscale'),'Incorrect provider')
+  })
+
+  const failures=[]
+  window.addEventListener('error',e=>failures.push(e.message))
+  for(const {name,body} of tests){
+    for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close()
+    try{await body()}catch(e){failures.push(name+'\n'+e.stack)}
+  }
+  const result=document.createElement('pre')
+  result.id=failures.length?'failure':'success'
+  result.textContent=failures.length?failures.join('\n'):tests.length+' browser tests passed'
+  document.body.replaceChildren(result)
+  document.documentElement.dataset.dashboard=failures.length?'failed':'passed'
+})()
+</script>

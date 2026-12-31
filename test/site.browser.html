@@ -1,0 +1,106 @@
+<script>
+window.addEventListener("load", () => {
+  let count = 0
+  const check = (ok, label) => {
+    if (!ok) throw new Error(label)
+    count++
+  }
+  const byId = id => document.getElementById(id)
+  try {
+    if (document.querySelector('.diagram')) {
+      const scenarios = {
+        mac: { node: 'mac', command: 'swift build', requirement: 'macOS, Tart guest', decision: 'Mac picked.' },
+        files: { node: 'laptop', command: 'cat greeting', requirement: 'Volume, 1 core', decision: 'Laptop picked.' },
+        linux: { node: 'desktop', command: 'npm test', requirement: 'Linux, 2 cores', decision: 'Desktop picked.' },
+      }
+      for (const [job, expected] of Object.entries(scenarios)) {
+        const button = document.querySelector('[data-job="' + job + '"]')
+        button.click()
+        check(button.getAttribute('aria-pressed') === 'true', job + ' pressed')
+        for (const other of document.querySelectorAll('[data-job]')) {
+          if (other !== button) check(other.getAttribute('aria-pressed') === 'false', job + ' unpressed sibling')
+        }
+        check(document.querySelector('.diagram').dataset.active === expected.node, expected.node)
+        check(byId('command').textContent === expected.command, job + ' command')
+        check(byId('requirement').textContent === expected.requirement, job + ' requirement')
+        check(document.querySelector('.schematic figcaption').textContent.includes(expected.decision), job + ' decision')
+      }
+      for (const a of document.querySelectorAll('a[href^="#"]')) {
+        if (a.hash) check(byId(a.hash.slice(1)), a.hash)
+      }
+      // Subpath-safe local assets and relative site links (GitHub Pages project path compatibility).
+      for (const el of document.querySelectorAll('link[rel="stylesheet"], script[src], a[href]')) {
+        const attr = el.hasAttribute('href') ? 'href' : 'src'
+        const raw = el.getAttribute(attr)
+        check(raw && !raw.startsWith('/'), 'Root-relative path breaks subpath hosting: ' + raw)
+      }
+      check(document.querySelector('a[href="state-model.html"]'), 'Missing relative architecture state-model link')
+      const repoLinks = [...document.querySelectorAll('a[href^="https://github.com/minusxai/hydra"]')]
+      check(repoLinks.length >= 6, 'Expected public repo links')
+      check(document.querySelector('a[href="https://github.com/minusxai/hydra/blob/main/docs/architecture.md"]'), 'Missing architecture doc link')
+      check(document.querySelector('a[href="https://github.com/minusxai/hydra/blob/main/docs/verification.md"]'), 'Missing verification doc link')
+      check(document.querySelector('a[href="https://github.com/minusxai/hydra/blob/main/docs/integrations.md"]'), 'Missing integrations doc link')
+
+      // GitHub vs GitLab matrix coverage.
+      const matrix = document.querySelector('.matrix')
+      check(matrix, 'Missing GitHub vs GitLab matrix')
+      const headers = [...matrix.querySelectorAll('thead th')].map(th => th.textContent.trim())
+      check(headers.includes('GitHub') && headers.includes('GitLab'), 'Matrix missing GitHub/GitLab headers')
+      const matrixText = matrix.textContent
+      check(matrixText.includes('Private PR / MR lookup'), 'Missing PR/MR lookup row')
+      check(matrixText.includes('Explicit local workflow'), 'Missing explicit local workflow row')
+      check(matrixText.includes('Signed event CI'), 'Missing signed event CI row')
+      check(matrixText.includes('self-hosted runner'), 'Missing self-hosted runner row')
+      check(matrixText.includes('Hosted overflow'), 'Missing hosted overflow row')
+      check(matrix.querySelectorAll('tbody tr').length === 5, 'Expected 5 integration matrix rows')
+
+      // Verification confidence and scope coverage.
+      const verification = byId('verification')
+      check(verification, 'Missing verification section')
+      const verificationText = verification.textContent
+      check(verificationText.includes('Lean 4'), 'Missing Lean 4 scope')
+      check(verificationText.includes('assume reports reach the right ticket'), 'Missing proof assumption')
+      check(verificationText.includes('What automated tests cover'), 'Missing fixture test scope')
+      check(verificationText.includes('What ran on real machines'), 'Missing live test scope')
+      check(document.documentElement.scrollWidth <= window.innerWidth, 'Horizontal overflow detected')
+    } else {
+      const choose = (id, value) => {
+        byId(id).value = value
+        byId(id).dispatchEvent(new Event('change'))
+      }
+      byId('typesTab').click()
+      const names = [...byId('type').options].map(o => o.value)
+      check(names.length === Object.keys(types).length, 'Missing type')
+      for (const name of names) {
+        choose('type', name)
+        check(byId('code').textContent.includes(name), name)
+        for (const a of document.querySelectorAll('#related [data-type]')) {
+          check(names.includes(a.dataset.type), 'Unresolved link from ' + name)
+        }
+      }
+      byId('machineTab').click()
+      check(byId('case').options.length, 'No scenarios')
+      for (const option of byId('case').options) {
+        choose('case', option.value)
+        check(byId('rule').textContent && byId('boundary').textContent, 'Missing proof scope')
+        check(/\.lean#L[0-9]+$/.test(byId('source').href), 'Unresolved proof source')
+        const buttons = [...byId('steps').querySelectorAll('button')]
+        check(buttons.length, option.textContent)
+        for (const button of buttons) {
+          button.click()
+          check(button.getAttribute('aria-current') === 'step', button.textContent)
+          check(byId('fields').childElementCount && byId('why').textContent, 'Missing observation')
+        }
+        check(byId('next').disabled, 'Missing terminal step')
+      }
+    }
+    document.documentElement.dataset.check = 'passed'
+    document.body.textContent = count + ' site assertions passed'
+  } catch (e) {
+    const pre = document.createElement('pre')
+    pre.id = 'failure'
+    pre.textContent = e.stack
+    document.body.replaceChildren(pre)
+  }
+})
+</script>

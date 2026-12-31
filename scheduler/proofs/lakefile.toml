@@ -1,0 +1,21 @@
+name = "hydra-proofs"
+version = "0.1.0"
+defaultTargets = ["Safety"]
+
+[leanOptions]
+weak.linter.dupNamespace = false
+
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas.git"
+rev = "ab0f2177190919e93e9ad19ede397c239ab229eb"
+subDir = "backends/lean"
+
+[[lean_lib]]
+name = "Scheduler"
+
+[[lean_lib]]
+name = "Proofs"
+
+[[lean_lib]]
+name = "Safety"

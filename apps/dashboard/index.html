@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Hydra · Fleet</title>
+<style>
+/* __HYDRA_STYLES__ */
+</style>
+</head>
+<body><main>
+<header class="row">
+  <div class="group brand">
+    <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill="#112d37"/>
+      <path d="M8 8v4q0 5 8 5t8-5V8M16 8v17" stroke="#97c0ff" stroke-width="3"/>
+      <path d="M8 6v4m8-4v4m8-4v4" stroke="#61ebcb" stroke-linecap="round" stroke-width="4"/>
+    </svg>
+    <h1>Hydra</h1>
+    <span id="sync">Connecting</span>
+  </div>
+  <div class="group"><button id="setupButton">Setup</button><button class="primary" id="launch" disabled>+ Run job</button></div>
+</header>
+<nav aria-label="Dashboard">
+  <a href="#overview" aria-current="page">Overview</a>
+  <a href="#services">Services</a>
+  <a href="#volumes">Volumes</a>
+  <a href="#workflows">Workflows</a>
+  <a href="#jobs">Jobs</a>
+  <a href="#caches">Caches</a>
+</nav>
+<p id="error" class="red" role="alert"></p>
+<section id="overview">
+  <div id="fleet" aria-label="Device capacity">Loading devices…</div>
+  <div class="panels">
+    <section class="card">
+      <div class="row"><h2>Active jobs <span class="count" id="activeCount"></span></h2><a href="#jobs" data-filter="active">View jobs →</a></div>
+      <div id="activeRows"></div>
+    </section>
+    <section class="card">
+      <div class="row"><h2>Volumes <span class="count" id="volumeCount"></span></h2><div class="group"><button class="shortcut" data-new-volume id="quickVolume">+ New</button><a href="#volumes">Manage →</a></div></div>
+      <div id="volumeRows"></div>
+    </section>
+    <section class="card">
+      <div class="row"><h2>Workflow history</h2><div class="group"><button class="shortcut" id="quickFlow">+ Run</button><a href="#workflows">View runs →</a></div></div>
+      <div id="history"></div>
+      <button id="preview" class="listItem"></button>
+    </section>
+    <section class="card">
+      <div class="row"><h2>Workflow caches</h2><a href="#caches">Manage →</a></div>
+      <div id="cacheSummary"></div>
+    </section>
+  </div>
+  <details><summary>How capacity works</summary>
+    <p>CPU, RAM and disk show Hydra’s budgets on online devices. Jobs can borrow idle CPU from persistent services. Hydra reduces those job limits as service usage rises. Service RAM stays reserved. Volumes reserve only disk. Disk reservations do not limit file sizes.</p>
+    <p>Each job needs room on one device. Native services can run elsewhere. GPU memory is reported by the host and may be shared with system RAM. Reservations can overlap with reported usage. Select a device for details.</p>
+  </details>
+</section>
+<section id="servicesPage" hidden>
+  <div class="row head"><h2>Services <span class="count" id="serviceCount"></span></h2><button id="pairService" data-pair hidden></button></div>
+  <p class="sub">Persistent services stay on their device until stopped. On-demand services stop when the last job using them ends.</p>
+  <div id="services"></div>
+</section>
+<section id="volumesPage" hidden>
+  <div class="row head"><h2>Volumes <span class="count" id="volumeTotal"></span></h2><button id="add" disabled>+ Volume</button></div>
+  <p class="sub">Files in /work stay on the selected device. Jobs and services request their own CPU and RAM when they use a volume.</p><div id="volumes"></div>
+</section>
+<section id="workflowsPage" hidden>
+  <div class="row head"><h2>Workflows <span class="count" id="workflowCount"></span></h2><div class="group"><button data-archive="workflows">History</button><button id="newWorkflow" disabled>Run workflow</button></div></div>
+  <p id="workflowHint" class="sub"></p>
+  <div id="workflows"></div>
+  <button class="quiet" id="workflowHistory" aria-expanded="false" hidden></button>
+  <details id="ci" hidden><summary id="seen"></summary><div id="runs"></div></details>
+</section>
+<section id="jobsPage" hidden>
+  <div class="row head"><h2>Jobs</h2><div class="tabs" id="tabs"><button data-tab="all" aria-pressed="true">Recent</button><button data-tab="active">Active</button><button data-archive="jobs">History</button></div></div>
+  <input id="jobQuery" type="search" placeholder="Filter recent jobs, devices, volumes or status" aria-label="Filter jobs">
+  <div id="jobs"></div>
+  <div class="row" id="pager" hidden><button id="prevPage">Previous</button><small id="pageInfo"></small><button id="nextPage">Next</button></div>
+</section>
+<section id="cachesPage" hidden>
+  <div class="row head"><h2>Workflow caches</h2></div>
+  <p class="sub">Manage local files saved by cache steps. Docker images, build layers, volume files, model weights and repository-managed caches are separate.</p>
+  <details><summary>Use a cache in a workflow</summary>
+    <p>Add this step before the command that uses the directory. Paths are relative to /work. Select a new key when inputs change.</p>
+    <pre id="cacheExample">      - uses: actions/cache@v4
+        id: tools
+        with:
+          path: .cache
+          key: tools-v1
+      - if: steps.tools.outputs.cache-hit != 'true'
+        run: mkdir -p .cache &amp;&amp; echo ready &gt; .cache/status
+      - run: cat .cache/status</pre>
+  </details>
+  <div id="cacheHosts"></div>
+  <div class="row head"><h3>Entries <span class="count" id="entryCount"></span></h3>
+    <div class="group"><select aria-label="Filter by device" id="cacheDevice"><option value="">All devices</option></select>
+    <select aria-label="Order entries" id="cacheSort"><option value="lastUsed">Least recently used</option><option value="new">Most recently used</option><option value="bytes">Largest first</option></select></div>
+  </div>
+  <input id="cacheSearch" type="search" aria-label="Filter cache entries" placeholder="Filter by repository, scope or key">
+  <div id="entries"></div>
+</section>
+</main>
+<dialog id="archive" aria-labelledby="archiveTitle">
+  <div class="row"><h2 id="archiveTitle">History</h2><button data-close>Close</button></div>
+  <input type="search" id="archiveQuery" maxlength="256" placeholder="Search all runs by name, ID, repository, device or status" aria-label="Search all runs" autofocus>
+  <div id="archiveRows"></div>
+  <div class="row"><button id="archiveNewer">← Newer</button><small id="archiveInfo" role="status"></small><button id="archiveOlder">Older →</button></div>
+</dialog>
+<dialog id="measurements" aria-labelledby="measurementsTitle">
+  <div class="row"><h2 id="measurementsTitle">History</h2><button data-close>Close</button></div>
+  <div id="measurementsRows"></div>
+  <div class="row"><button id="measurementsNewer">← Newer</button><small id="measurementsInfo" role="status"></small><button id="measurementsOlder">Older →</button></div>
+</dialog>
+<dialog id="inspector" aria-labelledby="inspectorTitle">
+  <div class="row"><h2 id="inspectorTitle">Device</h2><button data-close>Close</button></div>
+  <div id="deviceDetails"></div>
+</dialog>
+<dialog id="manage" aria-labelledby="manageTitle">
+  <form id="cacheForm">
+    <div class="row"><h2 id="manageTitle">Manage cache</h2><button type="button" data-close>Close</button></div>
+    <p id="cacheTarget"></p>
+    <label id="capacityField">Storage budget (MiB)<input type="number" id="cacheBudget" required step="1" min="0" max="1048576"></label>
+    <label id="ageField">Remove unused entries<select id="cacheAge">
+      <option value="30">Idle for 30 days</option><option value="14">Idle for 14 days</option><option value="7">Idle for 7 days</option>
+      <option value="1">Idle for 24 hours</option><option value="0">All unused entries</option>
+    </select></label>
+    <p id="cacheNotice" class="sub"></p><p role="alert" class="red"></p>
+    <button class="primary" id="cacheSend">Apply</button>
+  </form>
+</dialog>
+<dialog id="setup" aria-labelledby="setupTitle">
+  <div class="row"><h2 id="setupTitle">Set up Hydra</h2><button data-close>Close</button></div>
+  <div class="connections">
+    <div class="row"><b id="hubStatus"></b><small id="hubLocation"></small></div>
+    <div id="peerStatus" class="group"></div>
+    <small id="ciStatus"></small>
+  </div>
+  <p>Only approve devices you trust. Dashboard operators can run commands, read logs and manage volumes. Inference-only workers receive model requests.</p>
+  <details id="prep">
+    <summary>1. Prepare the device</summary>
+    <p id="prepVpn">On macOS, Windows or Linux with systemd, install Docker with Linux containers and Tailscale. Start Docker and connect to Tailscale with the hub owner’s account.</p>
+  </details>
+  <details id="hubStep">
+    <summary>2. Start a hub <small>Skip if already running</small></summary>
+    <p>Choose one always-on Windows PC, Mac or Linux machine. From the checkout, use Bash (Git Bash on Windows) to build and stage Hydra. Add native/target/&lt;host-triple&gt;/release to PATH, initialize the hub and review config-hub.json.</p>
+    <code>scripts/build-native.sh</code>
+    <code>scripts/pack-client.sh</code>
+    <code id="hubInit">hydra setup hub</code>
+    <code>hydra hub</code>
+    <p>Open <code class="url">http://&lt;hub-ip&gt;:8787</code> on an approved device. HTTP stays inside your private network. Keep the hub running.</p>
+  </details>
+  <details id="workerStep" open>
+    <summary>3. Connect a device</summary>
+    <p><b>On the new device</b> find its private IPv4 address. Skip approval if this device already appears above.</p>
+    <code id="vpnStatus">tailscale ip -4</code>
+    <label id="keyField" hidden>New device’s verified NetBird public key<input id="peerKey" autocomplete="off" spellcheck="false"></label>
+    <label>New device’s private IPv4 address<input id="peerAddress" inputmode="decimal" placeholder="100.x.x.x" autocomplete="off" spellcheck="false"></label>
+    <p><b>On the hub</b> verify the device and owner, then run this command in the Hydra checkout. Review the budget in config-hub.json and restart the hub.</p>
+    <code id="allowCmd">hydra setup allow &lt;device-ip&gt;</code>
+    <div id="packClient" role="status" hidden>
+      <p class="red">The client package is missing. Build it in the hub checkout to enable installation.</p>
+      <code>scripts/pack-client.sh</code>
+    </div>
+    <p><b>On the approved device</b> use a fresh directory in Terminal or PowerShell and paste this command. It checks prerequisites, sets up startup at login and reconnects automatically. Rerun to upgrade a packaged client. Keep existing manual workers in place.</p>
+    <label>Device platform<select id="clientPlatform"></select></label>
+    <code id="joinCmd">Waiting for the hub’s private address…</code>
+    <p>Check for an online device above, then run the sample workflow from the dashboard. If the device stays offline, check its status locally.</p>
+    <code id="statusCmd">Waiting for the hub’s private address…</code>
+  </details>
+  <p>The optional GitHub commands below use a source checkout with a configured worker. They are independent of Hydra’s workflow scheduler.</p>
+  <details>
+    <summary>4. Watch GitHub Actions <small>Optional</small></summary>
+    <p>On one worker, install the GitHub CLI and sign in with access to the repository. Replace OWNER/REPO below. Restart the worker afterward.</p>
+    <code>gh auth login</code>
+    <code>hydra setup watch OWNER/REPO</code>
+    <p>Polling reads workflow history without changing CI or opening a public endpoint. You can stop here.</p>
+  </details>
+  <details>
+    <summary>5. Add a GitHub-managed runner <small>Optional</small></summary>
+    <p>For a trusted private repository, run this on one enrolled worker with GitHub admin access. Reserve one core and 2 GB RAM for the runner. Only enable this if all workflow authors can be trusted.</p>
+    <code>hydra setup runner OWNER/REPO</code>
+    <p>GitHub assigns these jobs. Set the workflow’s runs-on value to [self-hosted, hydra]. The worker holds an outbound connection for GitHub to send one job, then replaces the container. The one-minute refresh only updates the history view. The runner has outbound network access.</p>
+    <code>hydra setup runner off</code>
+  </details>
+  <details>
+    <summary>6. Refresh history via webhook <small>Optional</small></summary>
+    <p>For event delivery, run the setup command on the watching worker. It starts a separate listener and guides you through Tailscale Funnel and GitHub webhook registration.</p>
+    <code>hydra setup webhook OWNER/REPO</code>
+    <p>Get Tailnet admin approval and repository webhook permissions first. Funnel exposes only the webhook listener. Keep the dashboard and API private. HTTPS certificate names appear in public transparency logs.</p>
+  </details>
+</dialog>
+<dialog id="pairing" aria-labelledby="pairTitle">
+<div class="row"><h2 id="pairTitle">Service pairing</h2><button data-close>Close</button></div>
+<p id="pairInstructions"></p>
+<code id="pairToken" hidden></code>
+<div class="group"><button id="copyToken" disabled>Copy token</button><a id="pairOpen" target="_blank" rel="noopener noreferrer" hidden></a></div>
+<p role="alert" class="red"></p>
+</dialog>
+<dialog id="create" aria-labelledby="formTitle">
+<form id="form">
+  <div class="row"><h2 id="formTitle">New volume</h2><button type="button" data-close class="quiet">Close</button></div>
+  <label>Name<input required maxlength="64" name="name" pattern=".*\S.*"></label>
+  <label id="pick">Volume<select name="volume"></select></label>
+  <label id="deviceLabel">Device<select name="device"></select></label>
+  <p id="hint" class="sub"></p>
+  <div class="fields two" id="fields">
+    <label>CPU cores<input name="cpu" type="number" required min="1" value="1"></label>
+    <label>RAM (GB)<input name="ram" type="number" required min="1" value="1"></label>
+  </div>
+  <label id="diskLabel">Disk (GB)<input name="disk" type="number" required min="1" value="1"></label>
+  <label id="shell">Shell command<textarea maxlength="8192" name="command" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="node --version"></textarea></label>
+  <p class="sub" id="context"></p>
+  <p role="alert" class="red"></p>
+  <button id="send" class="primary">Create volume</button>
+</form>
+</dialog>
+<dialog id="workflowEditor" aria-labelledby="editorTitle">
+  <form id="workflowForm">
+    <div class="row"><h2 id="editorTitle">Run a workflow</h2><button type="button" data-close>Close</button></div>
+    <p class="sub">Try the sample or paste trusted YAML. The two shards can run in parallel. The final job waits for both to pass. Keep secrets out of commands and logs.</p>
+    <p class="sub" id="hostedHint" hidden>Hydra can send eligible commands to GitHub. Use <code>runs-on: [self-hosted, hydra]</code> to keep a Linux job on your devices.</p>
+    <label>Workflow YAML<textarea required id="workflowSource" autocapitalize="off" autocomplete="off" spellcheck="false">name: Hydra smoke test
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - run: echo "Testing shard ${{ matrix.shard }}"
+  finish:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - run: echo "All shards passed"</textarea></label>
+    <details><summary>Job requirements and services</summary>
+      <p>Manual jobs start with an empty directory. The default Linux environment uses an offline Node 22 container on your devices. Use <code>runs-on: macos-latest</code> for a disposable macOS VM.</p>
+      <p>Paste this under a Linux job alongside <code>runs-on</code>. The Redis container adds one core and 1 GiB RAM. Use <code>cache:6379</code> in your steps. <code>reuse: true</code> allows identical services to share an instance within this run. Steps must also work with a fresh instance.</p>
+      <pre id="serviceExample">    requires:
+      cpu: 1
+      memory: 1GiB
+    services:
+      cache:
+        image: redis:7-alpine
+        reuse: true</pre>
+      <p>For native inference, use this alternative under a Linux job. Replace the model filename with one on the registered volume. Hydra finds a compatible host with enough GPU memory. The job connects to <code>http://model:8080/v1</code>.</p>
+      <pre id="nativeExample">    services:
+      model:
+        image: native://llama
+        requires:
+          gpu-memory: ">=24GiB"
+        volumes: ["models:/models:ro"]
+        options: "--model /models/qwen.gguf --parallel 1"
+        reuse: true</pre>
+    </details>
+    <p role="alert" class="red"></p>
+    <button id="submitWorkflow" class="primary">Run workflow</button>
+  </form>
+</dialog>
+<dialog id="workflowRun" aria-labelledby="workflowTitle">
+  <div class="row"><h2 id="workflowTitle">Workflow</h2><button data-close>Close</button></div>
+  <p id="workflowMeta"></p>
+  <div id="workflowJobs"></div>
+  <p class="red" role="alert"></p>
+  <button id="stopWorkflow" class="red" hidden>Cancel workflow</button>
+</dialog>
+<dialog id="logs" aria-labelledby="logTitle">
+  <div class="row"><h2 id="logTitle">Job</h2><button data-close>Close</button></div>
+  <div id="meta"></div>
+  <pre id="command"></pre>
+  <h3>Output</h3>
+  <pre id="output"></pre>
+  <p class="red" role="alert"></p>
+  <button id="stop" class="red">Cancel job</button>
+</dialog>
+<dialog id="remove" aria-labelledby="removeTitle">
+  <h2 id="removeTitle">Delete volume?</h2>
+  <p id="warning"></p>
+  <p role="alert" class="red"></p>
+  <div class="row head"><button data-close>Keep volume</button><button class="red" id="confirm">Delete volume</button></div>
+</dialog>
+<script>
+/* __HYDRA_APP__ */
+</script></body></html>

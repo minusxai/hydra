@@ -1,0 +1,7 @@
+name: pi
+image: hydra-pi:local
+cpu: 2
+ram: 2
+home: /home/node
+stdin: true
+command: [pi, --mode, rpc]

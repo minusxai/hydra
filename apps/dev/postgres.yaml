@@ -1,0 +1,5 @@
+name: postgres
+image: hydra-postgres:local
+cpu: 1
+ram: 1
+home: /var/lib/postgresql/data

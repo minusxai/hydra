@@ -1,0 +1,8 @@
+name: t3
+image: hydra-dev:pilot
+cpu: 3
+ram: 4
+port: 37070
+home: /home/node
+homeVolume: hydra-dev-home
+command: [/usr/local/bin/t3, serve, --host, 0.0.0.0, --port, "37070", --no-browser, /work]

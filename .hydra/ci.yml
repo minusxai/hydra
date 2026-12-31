@@ -1,0 +1,62 @@
+name: Verify
+on:
+  pull_request:
+  push:
+    cancel-in-progress: false
+    cooldown: 5m
+jobs:
+  scheduler:
+    runs-on: [self-hosted, hydra]
+    timeout-minutes: 15
+    requires: {cpu: 1, memory: 1GiB}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          export TMPDIR="$PWD/.tmp"
+          mkdir "$TMPDIR"
+          cargo test --manifest-path scheduler/Cargo.toml --locked --offline
+  proofs:
+    runs-on: [self-hosted, hydra]
+    timeout-minutes: 15
+    requires: {cpu: 8, memory: 5GiB, disk: 2GiB, pids: 1024}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          export TMPDIR="$PWD/.tmp"
+          export CARGO_HOME="$TMPDIR/cargo"
+          export CARGO_BUILD_JOBS=8
+          export CARGO_NET_OFFLINE=true
+          export ELAN_HOME=/opt/elan
+          export RUSTUP_HOME=/usr/local/rustup
+          export LEAN_NUM_THREADS=8
+          export PATH="/opt/aeneas:/opt/elan/bin:/usr/local/cargo/bin:$PATH"
+          git config --global --add safe.directory '*'
+          mkdir -p "$TMPDIR" "$CARGO_HOME" scheduler/proofs/.lake
+          ln -s /opt/proofs-lake/packages scheduler/proofs/.lake/packages
+          # Every Lean process maps these files. Reading them once in order is much
+          # faster than each process faulting them in from a cold disk.
+          find -L scheduler/proofs/.lake/packages -name '*.olean*' -print0 | xargs -0 -P 4 cat > /dev/null
+          ./scheduler/build.sh
+  native:
+    runs-on: [self-hosted, hydra]
+    timeout-minutes: 15
+    requires: {cpu: 2, memory: 2GiB, disk: 2GiB}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          export TMPDIR="$PWD/.tmp"
+          mkdir "$TMPDIR"
+          cp -Rp /opt/target native/target
+          cargo test --manifest-path native/Cargo.toml --locked --offline
+          cargo build --manifest-path native/Cargo.toml --locked --offline
+          native/target/debug/hydra --version
+  dashboard:
+    runs-on: [self-hosted, hydra]
+    timeout-minutes: 15
+    requires: {cpu: 1, memory: 2GiB, pids: 512}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          export TMPDIR="$PWD/.tmp"
+          mkdir "$TMPDIR"
+          scripts/test-dashboard.sh

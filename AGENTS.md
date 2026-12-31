@@ -1,0 +1,9 @@
+# Installing Hydra for an operator
+
+When asked to install, use [INSTALL.md](INSTALL.md) for a client and [README.md](README.md) for a hub. Do not replace existing configs, Docker contexts, unrelated CI or DNS settings.
+
+1. Check Tailscale status and the Hydra executable for this platform. For Linux jobs verify Docker and its engine architecture. On macOS or Windows also check for the matching Linux build on the hub. Check optional adapter runtimes only on devices that use them. Use the host’s normal installer for missing prerequisites when authorized. Ask the operator to complete account sign-in if needed. Never print secrets or copy local settings into the repo.
+2. Establish whether this machine should host the hub, contribute compute or both. Reuse an existing hub. Run the matching setup commands in README. Approve peers only after verifying device and owner. Set a conservative CPU, RAM and disk budget that fits the Docker engine, leaving room for the OS.
+3. Start the requested services. For unattended installs use the OS service manager with restart on failure. Verify a real job, then a second job reading its output on the same volume. Check the dashboard from an enrolled device and give the operator its working URL.
+4. Only connect repositories the operator names. Start with read-only watch. Explain that watch never schedules jobs. For Hydra placement, configure an authorized signed webhook and the intended workflow. Register an Actions runner only when the operator wants GitHub to assign jobs directly. Use the trusted private repository restrictions in README. Never deploy a public listener unless requested.
+5. Report device status, coverage and anything unverified. Keep the source generic. After code changes run the [Rust and dashboard checks](README.md#development). For scheduling kernel changes follow the [proof verification steps](README.md#verifying-scheduler-changes).
