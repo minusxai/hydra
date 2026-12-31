@@ -93,34 +93,64 @@ impl Job {
         }
     }
 
+    fn active_processes(&self) -> Result<u32> {
+        let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        // SAFETY: the owned handle and correctly sized record outlive the query.
+        ensure!(
+            unsafe {
+                QueryInformationJobObject(
+                    self.0.as_raw_handle(),
+                    JobObjectBasicAccountingInformation,
+                    ptr::from_mut(&mut info).cast(),
+                    size_of_val(&info) as u32,
+                    ptr::null_mut(),
+                )
+            } != 0,
+            "Cannot confirm stop"
+        );
+        Ok(info.ActiveProcesses)
+    }
+
     fn stop(&self) -> Result<()> {
-        let raw = self.0.as_raw_handle();
-        // SAFETY: the owning handle outlives each call. The output record
-        // has the size and type Windows requires for this information class.
-        unsafe {
-            ensure!(TerminateJobObject(raw, 137) != 0, "Could not stop runner");
-            let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
-            let start = Instant::now();
-            loop {
-                ensure!(
-                    QueryInformationJobObject(
-                        raw,
-                        JobObjectBasicAccountingInformation,
-                        ptr::from_mut(&mut info).cast(),
-                        size_of_val(&info) as u32,
-                        ptr::null_mut()
-                    ) != 0,
-                    "Cannot confirm stop"
-                );
-                if info.ActiveProcesses == 0 {
-                    return Ok(());
-                }
-                ensure!(
-                    start.elapsed() < Duration::from_secs(10),
-                    "Runner processes still active"
-                );
-                thread::sleep(Duration::from_millis(50));
-            }
+        // SAFETY: the owning handle outlives the call.
+        ensure!(
+            unsafe { TerminateJobObject(self.0.as_raw_handle(), 137) } != 0,
+            "Could not stop runner"
+        );
+        let start = Instant::now();
+        while self.active_processes()? != 0 {
+            ensure!(
+                start.elapsed() < Duration::from_secs(10),
+                "Runner processes still active"
+            );
+            thread::sleep(Duration::from_millis(50));
+        }
+        Ok(())
+    }
+}
+
+// Session runs on its own thread. Hold the last handle across stop retries:
+// closing it starts asynchronous termination and loses the job name. A new
+// worker could then mistake a missing name for a drained process tree.
+struct AssignedJob {
+    job: Job,
+    reader: Option<thread::JoinHandle<()>>,
+}
+
+impl AssignedJob {
+    fn new(job: Job) -> Self {
+        Self { job, reader: None }
+    }
+}
+
+impl Drop for AssignedJob {
+    fn drop(&mut self) {
+        while self.job.stop().is_err() {
+            thread::sleep(Duration::from_secs(2));
+        }
+        // Descendants can inherit the output pipe. Join only after draining.
+        if let Some(reader) = self.reader.take() {
+            let _ = reader.join();
         }
     }
 }
@@ -138,7 +168,7 @@ pub(super) fn cleanup(cfg: &Value, id: &str) -> Result<()> {
                 "Cannot verify previous runner"
             );
         } else {
-            Job(OwnedHandle::from_raw_handle(handle)).stop()?;
+            drop(AssignedJob::new(Job(OwnedHandle::from_raw_handle(handle))));
         }
     }
     match fs::remove_dir_all(&dir) {
@@ -184,6 +214,7 @@ fn run_with(
     let root = std::path::absolute(s(&cfg["root"]))?;
     let dir = directory(&root, id)?;
     fs::create_dir(&dir)?;
+    ensure!(!session.cancelled(), "Runner cancelled");
     let job = Job::create(id)?;
     let mut cmd = powershell()?;
     cmd.env_clear().current_dir(&dir);
@@ -234,14 +265,15 @@ fn run_with(
             unsafe { AssignProcessToJobObject(job.0.as_raw_handle(), child.as_raw_handle()) } != 0,
             "Could not assign runner job"
         );
-        let mut stdin = child.stdin.take().unwrap();
+        let mut assigned = AssignedJob::new(job);
+        let mut stdin = child.stdin.take().context("Missing runner stdin")?;
         // Keep extraction inside the same kill-on-close process tree. The
         // credential is issued only after the pinned archive is verified.
         writeln!(stdin, "start")?;
-        let stdout = child.stdout.take().unwrap();
+        let stdout = child.stdout.take().context("Missing runner stdout")?;
         let observer = session.clone();
         let (ready, wait) = std::sync::mpsc::channel();
-        let reader = thread::spawn(move || {
+        assigned.reader = Some(thread::Builder::new().spawn(move || {
             super::observe_output(stdout, |s| {
                 if s == "ready" {
                     let _ = ready.send(());
@@ -249,9 +281,16 @@ fn run_with(
                     observer.observe(s);
                 }
             })
-        });
+        })?);
         let started = Instant::now();
-        while wait.recv_timeout(Duration::from_millis(100)).is_err() {
+        loop {
+            match wait.recv_timeout(Duration::from_millis(100)) {
+                Ok(()) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    anyhow::bail!("Windows runner extraction failed");
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
             ensure!(!session.cancelled(), "Runner cancelled");
             ensure!(
                 child.try_wait()?.is_none(),
@@ -262,7 +301,10 @@ fn run_with(
                 "Runner extraction timed out"
             );
         }
-        writeln!(stdin, "{}", jit()?)?;
+        ensure!(!session.cancelled(), "Runner cancelled");
+        let credential = jit()?;
+        ensure!(!session.cancelled(), "Runner cancelled");
+        writeln!(stdin, "{credential}")?;
         drop(stdin);
         let exit = loop {
             if session.cancelled() {
@@ -273,8 +315,6 @@ fn run_with(
             }
             thread::sleep(Duration::from_millis(100));
         };
-        job.stop()?;
-        let _ = reader.join();
         Ok(exit)
     })();
     let _ = child.kill();

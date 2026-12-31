@@ -243,6 +243,12 @@ fn waiting_for_services(j: &Value) -> bool {
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ReconcileStep {
+    Done,
+    EnrollListener,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn reconcile(
     cfg: &Value,
@@ -254,7 +260,7 @@ pub(super) fn reconcile(
     services: &mut Services,
     metrics: &mut metrics::Metrics,
     limits: &mut HashMap<String, f64>,
-) -> Result<()> {
+) -> Result<ReconcileStep> {
     set_running(r, false);
     let state = docker(
         cfg,
@@ -296,30 +302,20 @@ pub(super) fn reconcile(
         ) {
             // CPU can be reclaimed between assignment and the first launch.
             // Starting and immediately pausing would still execute user code.
-            1 | 2 if limit <= 0. || waiting_for_services(j) => return Ok(()),
+            1 | 2 if limit <= 0. || waiting_for_services(j) => return Ok(ReconcileStep::Done),
             1 => {
                 if is_listener {
-                    if services.sweeping() {
-                        return Ok(());
-                    }
-                    claim(marker)?;
-                    let start = Instant::now();
-                    if listener::enroll(cfg, j, name, services).is_err() {
-                        let _ = docker(cfg, &["rm", "-f", name]);
-                        r["error"] = json!("Runner enrollment failed. Check the runner image, broker connectivity and repository permissions.")
-                    }
-                    stamp(r, "createMs", start);
-                    return Ok(());
+                    return Ok(ReconcileStep::EnrollListener);
                 }
                 let Some(prepared) = services.prepare(j, r)? else {
-                    return Ok(());
+                    return Ok(ReconcileStep::Done);
                 };
                 let gpu = if truth(&j["requires"]["gpuMemory"]) {
                     match runtime.check_gpu(j) {
                         Ok(args) => args,
                         Err(_) => {
                             r["error"] = json!("GPU unavailable at start");
-                            return Ok(());
+                            return Ok(ReconcileStep::Done);
                         }
                     }
                 } else {
@@ -329,7 +325,7 @@ pub(super) fn reconcile(
                 let created = create(cfg, j, name, &prepared, &gpu);
                 stamp(r, "createMs", start);
                 if !created? {
-                    return Ok(());
+                    return Ok(ReconcileStep::Done);
                 }
                 phase = 1;
             }
@@ -339,21 +335,21 @@ pub(super) fn reconcile(
                     if crate::services::start_secret(cfg, j, name).is_err() {
                         let _ = docker(cfg, &["rm", "-f", name]);
                         r["error"] = json!("Secret delivery failed. Check worker grant and files.");
-                        return Ok(());
+                        return Ok(ReconcileStep::Done);
                     }
                 } else if patient(docker(cfg, &["start", name]))?.is_none() {
                     fs::remove_file(marker)?;
-                    return Ok(());
+                    return Ok(ReconcileStep::Done);
                 }
                 phase = 2;
             }
             3 => {
                 r["error"] = json!("Interrupted assignment. Verify before retrying.");
-                return Ok(());
+                return Ok(ReconcileStep::Done);
             }
             4 => {
                 r["exit"] = json!(137);
-                return Ok(());
+                return Ok(ReconcileStep::Done);
             }
             action @ (5 | 6) => {
                 docker(cfg, &[if action == 5 { "kill" } else { "pause" }, name])?;
@@ -365,7 +361,7 @@ pub(super) fn reconcile(
                         "Disabled idle GitHub listener"
                     });
                 }
-                return Ok(());
+                return Ok(ReconcileStep::Done);
             }
             7 => {
                 docker(cfg, &["unpause", name])?;
@@ -416,7 +412,7 @@ pub(super) fn reconcile(
                     // A successful start or unpause alone is not a live observation.
                     set_running(r, true);
                 }
-                return Ok(());
+                return Ok(ReconcileStep::Done);
             }
         }
     }

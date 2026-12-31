@@ -1034,3 +1034,6 @@ esac
     executor.recover_stopped(&cfg, root, &jobs)?;
     Ok(())
 }
+
+#[cfg(unix)]
+mod enrollment;

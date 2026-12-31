@@ -139,6 +139,43 @@ window.addEventListener("load", () => {
         byId(id).value = value
         byId(id).dispatchEvent(new Event('change'))
       }
+      const pressKey = (target, key) => {
+        target.focus()
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+        target.dispatchEvent(event)
+        return event
+      }
+      // Default to state machine view while keeping field links and type explorer accessible.
+      check(!byId('machine').hidden && byId('types').hidden, 'Defaults to state machine view')
+      check(
+        byId('machineTab').getAttribute('aria-pressed') === 'true'
+          && byId('typesTab').getAttribute('aria-pressed') === 'false',
+        'State machine tab active by default',
+      )
+      const fieldLink = document.querySelector('#fields [data-type]')
+      check(fieldLink && fieldLink.dataset.type, 'Missing field type link')
+      const linkedType = fieldLink.dataset.type
+      fieldLink.click()
+      check(byId('machine').hidden && !byId('types').hidden, 'Following field opens data structures')
+      check(
+        byId('typesTab').getAttribute('aria-pressed') === 'true'
+          && byId('machineTab').getAttribute('aria-pressed') === 'false',
+        'Data structures tab active after following field',
+      )
+      check(
+        byId('type').value === linkedType && byId('code').textContent.includes(linkedType),
+        'Followed field selects ' + linkedType,
+      )
+      const codeTypeLink = document.querySelector('#code [data-type]')
+      check(codeTypeLink && codeTypeLink.dataset.type, 'Missing nested field type link in code')
+      const nestedType = codeTypeLink.dataset.type
+      codeTypeLink.click()
+      check(byId('type').value === nestedType && !byId('back').disabled, 'Following code type updates type and history')
+      byId('back').click()
+      check(byId('type').value === linkedType, 'Back returns to followed field type')
+      byId('machineTab').click()
+      check(!byId('machine').hidden && byId('types').hidden, 'Can return to state machine view')
+
       byId('typesTab').click()
       const names = [...byId('type').options].map(o => o.value)
       check(names.length === Object.keys(types).length, 'Missing type')
@@ -163,6 +200,56 @@ window.addEventListener("load", () => {
           check(byId('fields').childElementCount && byId('why').textContent, 'Missing observation')
         }
         check(byId('next').disabled, 'Missing terminal step')
+      }
+
+      // Keyboard pager focus retention at boundary steps and scoped arrow-key handling.
+      choose('case', byId('case').options[0].value)
+      const stepButtons = [...byId('steps').querySelectorAll('button')]
+      check(stepButtons.length >= 4, 'Expected multi-step scenario for keyboard tests')
+
+      const prev = byId('prev'), next = byId('next')
+      const activeStep = i => stepButtons[i].getAttribute('aria-current') === 'step'
+      for (const [key, button, other, start, dest] of [
+        ['ArrowRight', next, prev, 2, 3],
+        ['ArrowLeft', prev, next, 3, 2],
+      ]) {
+        stepButtons[start].click()
+        check(pressKey(stepButtons[start], key).defaultPrevented && activeStep(dest)
+          && document.activeElement === stepButtons[dest], key + ' focuses the selected step')
+        stepButtons[start].click()
+        check(pressKey(button, key).defaultPrevented && activeStep(dest)
+          && document.activeElement === button, key + ' stays in the pager')
+
+        for (const action of ['click', key]) {
+          stepButtons[button === next ? stepButtons.length - 2 : 1].click()
+          button.focus()
+          if (action === 'click') button.click()
+          else check(pressKey(button, key).defaultPrevented, key + ' handled at boundary')
+          check(button.disabled && !other.disabled && document.activeElement === other,
+            action + ' transfers focus from disabled ' + button.id)
+        }
+      }
+
+      // Arrow keys never hijack evidence summary, proof link, or snapshot/footer links.
+      stepButtons[2].click()
+      const nonStepControls = [
+        ['scenario selector', byId('case')],
+        ['evidence summary', document.querySelector('#evidence summary')],
+        ['evidence proof link', byId('source')],
+        ['snapshot field link', document.querySelector('#fields [data-type]')],
+        ['footer inspect link', document.querySelector('#inspect [data-type]')],
+      ]
+      for (const [label, target] of nonStepControls) {
+        check(target, 'Missing ' + label)
+        for (const key of ['ArrowLeft', 'ArrowRight']) {
+          const ev = pressKey(target, key)
+          check(
+            !ev.defaultPrevented
+              && activeStep(2)
+              && document.activeElement === target,
+            key + ' must not hijack ' + label,
+          )
+        }
       }
     }
     document.documentElement.dataset.check = 'passed'

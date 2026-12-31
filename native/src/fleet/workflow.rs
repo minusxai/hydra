@@ -396,10 +396,7 @@ impl Fleet {
                 let busy: Vec<_> = self
                     .jobs
                     .iter()
-                    .filter(|o| {
-                        o.placement.on_node(s(&d["id"]))
-                            && (self.blocks(o, true) || o.active() && o.macos())
-                    })
+                    .filter(|o| o.placement.on_node(s(&d["id"])) && self.blocks(o, true))
                     .collect();
                 blocked |= compatible(d, j) && busy.iter().any(|o| o.kind() == Kind::Runner);
                 scheduler::repo_slot(

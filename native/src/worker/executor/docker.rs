@@ -1,5 +1,7 @@
 // Docker container executor: platform/engine recovery, container reconcile,
 // cancellation, CPU-limit updates, and deferred cleanup when the engine drops.
+mod enroll;
+
 use super::*;
 
 pub(super) struct DockerExecutor {
@@ -12,6 +14,7 @@ pub(super) struct DockerExecutor {
     /// Assignments that may have a container, which must go before they are forgotten.
     containers: HashSet<String>,
     limits: HashMap<String, f64>,
+    enrollments: enroll::Enrollments,
 }
 
 impl DockerExecutor {
@@ -24,6 +27,7 @@ impl DockerExecutor {
             recovered: false,
             containers: HashSet::new(),
             limits: HashMap::new(),
+            enrollments: enroll::Enrollments::default(),
         }
     }
 
@@ -131,7 +135,11 @@ impl Executor for DockerExecutor {
     }
 
     fn owns(&self, id: &str) -> bool {
-        self.containers.contains(id)
+        self.containers.contains(id) || self.enrollments.contains(id)
+    }
+
+    fn collect(&mut self, runs: &mut Value) {
+        self.enrollments.collect(runs);
     }
 
     fn recover(&mut self, cfg: &Value, report: &mut Value) {
@@ -173,12 +181,25 @@ impl Executor for DockerExecutor {
             self.accepts(job),
             "Docker executor rejected non-container job"
         );
+        if job["status"] == "cancelling" {
+            self.enrollments.cancel(&assignment.id);
+        }
         if !self.available() {
             return Ok(ReconcileStatus::Deferred);
         }
         self.containers.insert(assignment.id.clone());
         if run.is_null() {
             *run = json!({});
+        }
+        if self.enrollments.contains(&assignment.id) {
+            return Ok(
+                if !self.enrollments.reconcile(ctx.cfg, assignment, run) && self.mark_lost(ctx.cfg)
+                {
+                    ReconcileStatus::Deferred
+                } else {
+                    ReconcileStatus::Active
+                },
+            );
         }
         let outcome = containers::reconcile(
             ctx.cfg,
@@ -192,7 +213,11 @@ impl Executor for DockerExecutor {
             &mut self.limits,
         );
         match outcome {
-            Ok(()) => Ok(ReconcileStatus::Active),
+            Ok(containers::ReconcileStep::Done) => Ok(ReconcileStatus::Active),
+            Ok(containers::ReconcileStep::EnrollListener) => {
+                self.enrollments.start(ctx, job, assignment, run)?;
+                Ok(ReconcileStatus::Active)
+            }
             Err(e) => {
                 if self.mark_lost(ctx.cfg) {
                     Ok(ReconcileStatus::Deferred)
@@ -204,6 +229,9 @@ impl Executor for DockerExecutor {
     }
 
     fn cleanup(&mut self, ctx: &mut ExecContext<'_>, assignment: &Assignment) -> CleanupStatus {
+        if !self.enrollments.ready_for_cleanup(&assignment.id) {
+            return CleanupStatus::Deferred;
+        }
         let mut cleaned_ms = None;
         if self.containers.contains(&assignment.id) {
             if !self.available() {
@@ -223,13 +251,15 @@ impl Executor for DockerExecutor {
             }
             self.containers.remove(&assignment.id);
         }
+        self.enrollments.forget(&assignment.id);
         let _ = fs::remove_file(&assignment.marker);
         self.limits.remove(&assignment.name);
         CleanupStatus::Cleaned(cleaned_ms)
     }
 
     fn remove_failed(&mut self, cfg: &Value, assignment: &Assignment) -> bool {
-        self.containers.contains(&assignment.id)
+        !self.enrollments.contains(&assignment.id)
+            && self.containers.contains(&assignment.id)
             && (docker(cfg, &["rm", "-f", &assignment.name]).is_ok()
                 || containers::absent(cfg, &assignment.name))
     }

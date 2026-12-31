@@ -273,25 +273,28 @@ impl Services {
     // Actions listeners require outbound access but must not share docker0 or
     // the internal-only bridges used for declared services. Let Docker choose
     // the subnet from its available pool on this engine.
-    pub(crate) fn runner_bridge(&self, j: &Value) -> Result<(String, &str)> {
-        let ctx = &self.ctx;
-        let _guard = ctx.gate.read().unwrap();
-        ensure!(
-            ctx.active(j) && uuid(s(&j["id"])) && j["runner"].is_string(),
-            "Invalid listener"
-        );
-        let net = network::bridge(j);
-        docker(
-            &ctx.cfg,
-            &[
-                "network", "create", "--driver", "bridge", "--label", &ctx.label, &net,
-            ],
-        )?;
-        Ok((net, &ctx.label))
-    }
-    /// Whether a cleanup is running or due, which a new listener waits for.
-    pub(crate) fn sweeping(&self) -> bool {
-        self.ctx.gate.try_read().is_err()
+    pub(crate) fn runner_bridge(
+        &self,
+        job: &Value,
+    ) -> impl FnOnce() -> Result<(String, String)> + Send + 'static {
+        let ctx = self.ctx.clone();
+        let job = job.clone();
+        move || {
+            let j = &job;
+            let _guard = ctx.gate.read().unwrap();
+            ensure!(
+                ctx.active(j) && uuid(s(&j["id"])) && j["runner"].is_string(),
+                "Invalid listener"
+            );
+            let net = network::bridge(j);
+            docker(
+                &ctx.cfg,
+                &[
+                    "network", "create", "--driver", "bridge", "--label", &ctx.label, &net,
+                ],
+            )?;
+            Ok((net, ctx.label.clone()))
+        }
     }
     /// Whether a job is being prepared or its cache saved.
     pub fn busy(&self) -> bool {

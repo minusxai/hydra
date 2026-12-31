@@ -43,7 +43,7 @@ impl Tree {
         ensure!(assigned != 0, "Could not assign test process");
         writeln!(tree.child.stdin.take().unwrap(), "go")?;
         let mut line = String::new();
-        BufReader::new(tree.child.stdout.take().unwrap()).read_line(&mut line)?;
+        BufReader::new(tree.child.stdout.as_mut().unwrap()).read_line(&mut line)?;
         let pid: u32 = line.trim().parse().context("Missing grandchild pid")?;
         // SAFETY: OpenProcess returns null on failure or one owned handle.
         let raw = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, pid) };
@@ -187,5 +187,32 @@ fn damaged_archive_never_requests_a_credential() -> Result<()> {
         .unwrap_err()
         .to_string()
         .contains("extraction failed"));
+    Ok(())
+}
+
+#[test]
+fn failed_bootstrap_drains_descendants_and_joins_reader_before_return() -> Result<()> {
+    let id = crate::util::new_id();
+    let job = Job::create(&id)?;
+    // A second handle disables kill-on-last-close as a fallback. The guard
+    // must explicitly terminate the tree, even on an early return.
+    let witness = Job(job.0.try_clone()?);
+    let mut tree = Tree::spawn(&job)?;
+    assert!(witness.active_processes()? >= 2);
+    let stdout = tree.child.stdout.take().unwrap();
+    let (done, joined) = std::sync::mpsc::channel();
+    let failed = (|| -> Result<()> {
+        let mut assigned = AssignedJob::new(job);
+        assigned.reader = Some(thread::spawn(move || {
+            super::super::observe_output(stdout, |_| {});
+            let _ = done.send(());
+        }));
+        anyhow::bail!("registration failed")
+    })();
+    assert!(failed.is_err());
+    assert_eq!(witness.active_processes()?, 0);
+    joined.try_recv()?;
+    // Process handles may signal after job accounting reaches zero.
+    assert!(tree.wait(5_000, WAIT_OBJECT_0));
     Ok(())
 }

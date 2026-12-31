@@ -83,10 +83,16 @@
     says({device:'n1'},'<small>Mini &lt;1&gt; is offline')
     contains('workflowJobs','Mini &lt;1&gt; is offline')
     says({device:'n2'},'<small>Containers unavailable on Tower')
-    for(const job of [{os:'macos'},{repoId:7},{profile:'p'}]){
+    for(const job of [{os:'macos'},{repoId:7},{sourceId:7,lane:'build'},{profile:'p'}]){
       display(item({device:'n2',...job},[broken]))
-      excludes('jobs','Containers unavailable')
+      for(const id of ['jobs','meta'])excludes(id,'Containers unavailable')
     }
+    const runner={runner:'org/repo',workflow:undefined,runnerState:'idle'}
+    says({...runner,os:'linux',device:'n2'},'Containers unavailable on Tower')
+    says({...runner,os:'windows',device:'n1'},'Mini &lt;1&gt; is offline')
+    display(item({...runner,os:'windows',device:'n2'},[broken]))
+    for(const id of ['jobs','meta'])excludes(id,'Containers unavailable')
+    contains('meta','Windows')
   })
 
   test('Time limits and errors are visible while a job stops and after it ended',()=>{
