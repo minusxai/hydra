@@ -48,6 +48,11 @@ impl Host {
     pub(super) fn owns(&self, id: &str) -> bool {
         self.tasks.contains_key(id)
     }
+    pub(super) fn request_stop(&self, id: &str) {
+        if let Some(lane) = self.tasks.get(id) {
+            lane.cancel.store(true, Ordering::Release);
+        }
+    }
     pub(super) fn forget(&mut self, id: &str) {
         if let Some(lane) = self.tasks.remove(id) {
             lane.cancel.store(true, Ordering::Release);
@@ -63,9 +68,7 @@ impl Host {
     ) {
         let id = s(&j["id"]);
         if j["status"] == "cancelling" {
-            if let Some(lane) = self.tasks.get(id) {
-                lane.cancel.store(true, Ordering::Release);
-            }
+            self.request_stop(id);
         }
         let action =
             scheduler::worker_result(!run.is_null(), j["status"] == "cancelling", marker.exists());

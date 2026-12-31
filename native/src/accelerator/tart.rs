@@ -1,13 +1,16 @@
-// Each assignment owns a disposable guest. No host login or network bridge.
+// Each assignment owns a disposable guest. Ordinary jobs have no host login or network bridge.
+pub(crate) mod runner;
 use super::*;
 use crate::services::{mounts, stage_guest};
 use sha2::{Digest, Sha256};
 
+fn root_tag(cfg: &Value) -> Result<String> {
+    let root = string(&cfg["root"])?;
+    ensure!(!root.trim().is_empty(), "Missing worker root");
+    Ok(hex::encode(Sha256::digest(root.as_bytes()))[..8].to_owned())
+}
 fn prefix(cfg: &Value) -> Result<String> {
-    Ok(format!(
-        "hj-{}-",
-        &hex::encode(Sha256::digest(string(&cfg["root"])?.as_bytes()))[..8]
-    ))
+    Ok(format!("hj-{}-", root_tag(cfg)?))
 }
 pub(crate) fn version(s: &str) -> Option<[u32; 3]> {
     let mut parts = [0; 3];
@@ -113,6 +116,20 @@ fn boot(_: Command) -> Result<Process> {
     anyhow::bail!("macOS guest unavailable")
 }
 
+#[cfg(unix)]
+fn boot_networked(mut cmd: Command) -> Result<Process> {
+    Ok(Process(
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?,
+    ))
+}
+#[cfg(not(unix))]
+fn boot_networked(_: Command) -> Result<Process> {
+    anyhow::bail!("macOS guest unavailable")
+}
+
 fn share(label: &str, path: &Path, readonly: bool) -> Result<String> {
     ensure!(path.is_absolute() && path.is_dir(), "Invalid VM volume");
     let dir = path.canonicalize()?;
@@ -206,12 +223,7 @@ impl Drop for Guest<'_> {
     }
 }
 
-fn start_guest<'a>(
-    cfg: &'a Value,
-    name: &'a str,
-    shares: Vec<String>,
-    cancel: &Cancel,
-) -> Result<Guest<'a>> {
+fn vm_command(cfg: &Value, name: &str, shares: &[String]) -> Result<Command> {
     let mut cmd = binary(cfg)?;
     cmd.args([
         "run",
@@ -222,28 +234,60 @@ fn start_guest<'a>(
         "--no-usb-accessories",
     ])
     .args(shares);
-    let mut guest = Guest {
-        cfg,
-        name,
-        vm: boot(cmd)?,
-    };
+    Ok(cmd)
+}
+
+fn wait_guest<'a>(
+    cfg: &'a Value,
+    name: &'a str,
+    vm: Process,
+    mut cancelled: impl FnMut() -> bool,
+) -> Result<Guest<'a>> {
+    let mut guest = Guest { cfg, name, vm };
     let started = Instant::now();
     loop {
-        let cancelled = stopped(cancel);
+        let is_cancelled = cancelled();
         let elapsed_s = started.elapsed().as_secs().min(u32::MAX as u64) as u32;
-        let vm_alive = !cancelled && guest.vm.0.try_wait()?.is_none();
-        let ready = !cancelled
+        let vm_alive = !is_cancelled && guest.vm.0.try_wait()?.is_none();
+        let ready = !is_cancelled
             && vm_alive
             && elapsed_s < 150
             && call(cfg, &["exec", name, "/usr/bin/true"]).is_ok();
-        match scheduler::worker::tart_boot_step(cancelled, elapsed_s, vm_alive, ready) {
+        match scheduler::worker::tart_boot_step(is_cancelled, elapsed_s, vm_alive, ready) {
             scheduler::worker::BootStep::Ready => return Ok(guest),
-            scheduler::worker::BootStep::Wait => thread::sleep(Duration::from_secs(1)),
-            scheduler::worker::BootStep::Cancel
-            | scheduler::worker::BootStep::Exited
-            | scheduler::worker::BootStep::Timeout => anyhow::bail!("Guest boot failed"),
+            scheduler::worker::BootStep::Wait => {
+                for _ in 0..10 {
+                    if cancelled() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(100));
+                }
+            }
+            scheduler::worker::BootStep::Cancel => anyhow::bail!("Cancelled"),
+            scheduler::worker::BootStep::Exited | scheduler::worker::BootStep::Timeout => {
+                anyhow::bail!("Guest boot failed")
+            }
         }
     }
+}
+
+fn start_guest<'a>(
+    cfg: &'a Value,
+    name: &'a str,
+    shares: Vec<String>,
+    cancel: &Cancel,
+) -> Result<Guest<'a>> {
+    let vm = boot(vm_command(cfg, name, &shares)?)?;
+    wait_guest(cfg, name, vm, || stopped(cancel))
+}
+
+fn start_networked_guest<'a>(
+    cfg: &'a Value,
+    name: &'a str,
+    cancelled: impl FnMut() -> bool,
+) -> Result<Guest<'a>> {
+    let vm = boot_networked(vm_command(cfg, name, &[])?)?;
+    wait_guest(cfg, name, vm, cancelled)
 }
 
 pub(crate) fn install(cfg: &Value, stage: &Path, script: String) -> Result<()> {

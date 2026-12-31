@@ -138,7 +138,7 @@ impl Job {
                 || (!state.delivered
                     && exec.is_none()
                     && self.placement.provider.is_none()
-                    && self.kind().in_workflow()
+                    && (self.kind().in_workflow() || self.kind() == Kind::Runner)
                     && state.status == Status::Cancelled)
             {
                 return Observed::NeverStarted;

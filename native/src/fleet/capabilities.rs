@@ -238,9 +238,26 @@ pub(super) fn container_ready(d: &Value) -> bool {
     Backend::Container.probe(d).ready
 }
 
+pub(super) fn guest_arm64_ready(d: &Value) -> bool {
+    let probe = Backend::Guest.probe(d);
+    probe.ready
+        && matches!(
+            probe.capabilities,
+            Capabilities::Guest {
+                arch: Some(Arch::Arm64),
+                ..
+            }
+        )
+}
+
 // A temporary Docker outage leaves other executors available.
 pub(super) fn engine_ready(d: &Value, j: &Job) -> bool {
-    !j.needs_containers() || container_ready(d)
+    match j.backend() {
+        Backend::Container => container_ready(d),
+        Backend::Guest if j.kind() == Kind::Runner => guest_arm64_ready(d),
+        Backend::Guest => Backend::Guest.probe(d).ready,
+        Backend::ApprovedHost => true,
+    }
 }
 fn enough(actual: Option<&str>, min: Option<&str>) -> bool {
     fn parse(raw: &str) -> Option<(u32, u32, u32)> {
@@ -270,6 +287,9 @@ fn enough(actual: Option<&str>, min: Option<&str>) -> bool {
 }
 
 pub(super) fn platform_matches(d: &Value, j: &Job) -> bool {
+    if j.spec.constraints.os == Some(crate::job::Os::Windows) && j.kind() != Kind::Runner {
+        return false;
+    }
     let backend = j.backend();
     let Some(need) = backend.requirements(j.spec.constraints.resources()) else {
         return false;
@@ -310,6 +330,7 @@ mod tests {
             "capabilities":{"tart":{"xcode":"26.6"}}});
         let container = crate::fleet::tests::typed(json!({"os":"linux","arch":"arm64"}));
         let guest = crate::fleet::tests::typed(json!({"os":"macos","arch":"arm64"}));
+        let mac_runner = crate::fleet::tests::typed(json!({"runner":"org/app","os":"macos"}));
         for label in [Value::Null, json!("other"), json!(42)] {
             node["linux"]["arch"] = label.clone();
             node["capabilities"]["tart"]["arch"] = label;
@@ -317,6 +338,8 @@ mod tests {
             assert_eq!(arch(&node, &container), None);
             assert!(!platform_matches(&node, &guest));
             assert!(!engine_ready(&node, &container));
+            assert!(!engine_ready(&node, &guest));
+            assert!(!engine_ready(&node, &mac_runner));
             assert!(inventory(&node).iter().all(|p| !p.ready));
         }
         // An unprobed legacy engine inherits the host. Guests never do.
@@ -324,6 +347,12 @@ mod tests {
         assert_eq!(arch(&node, &container), Some(Arch::Arm64));
         assert!(engine_ready(&node, &container));
         assert_eq!(arch(&node, &guest), None);
+        // macOS runners specifically require an arm64 Tart guest.
+        node["capabilities"]["tart"]["arch"] = json!("x64");
+        assert!(engine_ready(&node, &guest));
+        assert!(!engine_ready(&node, &mac_runner));
+        node["capabilities"]["tart"]["arch"] = json!("arm64");
+        assert!(engine_ready(&node, &mac_runner));
     }
 
     #[test]

@@ -230,6 +230,7 @@ impl Fleet {
     pub fn can_host(&self, j: &Job) -> bool {
         self.overflow.as_ref().is_some_and(|p| {
             p.slots > 0
+                && j.spec.constraints.os != Some(crate::job::Os::Windows)
                 && j.spec.constraints.local_only != Some(true)
                 && j.allows(p.id)
                 && j.required_arch()
@@ -395,7 +396,10 @@ impl Fleet {
                 let busy: Vec<_> = self
                     .jobs
                     .iter()
-                    .filter(|o| o.placement.on_node(s(&d["id"])) && self.blocks(o, true))
+                    .filter(|o| {
+                        o.placement.on_node(s(&d["id"]))
+                            && (self.blocks(o, true) || o.active() && o.macos())
+                    })
                     .collect();
                 blocked |= compatible(d, j) && busy.iter().any(|o| o.kind() == Kind::Runner);
                 scheduler::repo_slot(

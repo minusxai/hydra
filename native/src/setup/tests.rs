@@ -77,3 +77,30 @@ fn worker_rejects_replacement_and_disables_runner_without_removing_data() -> Res
     assert_eq!(read(&file)?, cfg);
     Ok(())
 }
+
+#[test]
+fn runner_os_requires_explicit_enrollment_and_is_never_implicit_native() {
+    let parse = |args: &[&str]| parse_args(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    for (value, os) in [
+        ("macOS", Os::Macos),
+        ("linux", Os::Linux),
+        ("windows", Os::Windows),
+    ] {
+        assert_eq!(
+            parse(&["runner", "org/repo", "--os", value])
+                .unwrap()
+                .unwrap()
+                .os,
+            Some(os)
+        );
+    }
+    assert!(parse(&["runner", "org/repo"])
+        .unwrap()
+        .unwrap()
+        .os
+        .is_none());
+    assert!(parse(&["runner", "off", "--os=linux"]).is_err());
+    assert!(parse(&["watch", "org/repo", "--os=windows"]).is_err());
+    assert!(parse(&["runner", "org/repo", "--os=linux", "--os=macos"]).is_err());
+    assert!(parse(&["runner", "org/repo", "--os=native"]).is_err());
+}

@@ -182,9 +182,12 @@ fn local_and_github_capacity_agree_on_required_architecture() {
         (json!({"arch":"arm64"}), false),
         (json!({"requires":{"arch":"arm"}}), false),
         (json!({"arch":"x64","requires":{"arch":"arm64"}}), false),
+        (json!({"os":"windows"}), false),
     ] {
         let job = typed(spec("build", input.clone()));
         assert_eq!(compatible(&pc, &job), allowed, "{input}");
         assert_eq!(f.can_host(&job), allowed, "{input}");
     }
 }
+
+mod runner;

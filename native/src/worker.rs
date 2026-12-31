@@ -4,7 +4,7 @@ mod executor;
 mod host;
 #[cfg(windows)]
 pub use host::profile_monitor;
-mod listener;
+pub(crate) mod listener;
 mod metrics;
 mod observer;
 
@@ -78,6 +78,7 @@ pub(crate) fn guest_output(
     reader
 }
 const ASSIGNED: &[u8] = b"assigned";
+const BUSY_RUNNER: &[u8] = b"assigned\nbusy";
 fn claim(path: &Path) -> Result<()> {
     fs::File::create_new(path)?.write_all(ASSIGNED)?;
     Ok(())
@@ -171,7 +172,14 @@ pub fn run(cfg: Value) -> Result<()> {
         .chain([Path::new(s(&cfg["network"]["cli"]))])
         .filter(|p| p.is_absolute())
         .filter_map(|p| p.parent().map(Path::to_owned));
-    let path = std::env::join_paths(tools.chain(std::env::split_paths(&inherited)))?;
+    let paths = tools.chain(std::env::split_paths(&inherited));
+    // LaunchAgents do not inherit the interactive Homebrew PATH used by gh.
+    #[cfg(target_os = "macos")]
+    let paths = paths.chain([
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+    ]);
+    let path = std::env::join_paths(paths)?;
     std::env::set_var("PATH", path);
     let mut worker = Worker {
         root,
@@ -246,8 +254,9 @@ impl Worker {
             map.remove("repositoryIds");
         }
         merge(&mut report["capabilities"], extra);
-        if let Ok(repo) = fs::read_to_string(self.root.join("runner")) {
-            report["runner"] = json!(repo.trim());
+        if let Ok(Some(target)) = listener::Target::read(&self.root) {
+            report["runner"] = json!(target.repo);
+            report["runnerOs"] = json!(target.os);
         }
         self.executors.collect(&mut self.runs);
         self.metrics.collect(&mut self.runs);

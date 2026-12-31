@@ -966,6 +966,9 @@ fn restart_reclaims_only_local_stopped_jobs_no_longer_offered() -> Result<()> {
     for job in [&active, &stuck, &gone, &done, &short] {
         claim(&job.marker)?;
     }
+    // A previously busy Actions runner has the same ownership marker plus
+    // a durable claim. Its container must be stopped before recovery.
+    fs::write(&done.marker, b"assigned\nbusy")?;
     fs::write(&invalid.marker, "unknown!")?;
     std::os::unix::fs::symlink(&done.marker, &link.marker)?;
     let mut rows = String::new();

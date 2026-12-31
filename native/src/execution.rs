@@ -12,7 +12,7 @@ pub(crate) enum Backend {
     Container,
     /// Run inside a managed macOS guest.
     Guest,
-    /// Invoke an approved profile or repository lane on the worker.
+    /// Invoke an approved profile, repository lane or native Windows runner on the worker.
     ApprovedHost,
 }
 
@@ -24,6 +24,13 @@ impl Backend {
             DispatchTarget::Guest => Self::Guest,
             DispatchTarget::Container => Self::Container,
         }
+    }
+
+    pub(crate) fn for_job(kind: crate::job::Kind, os: Option<crate::job::Os>) -> Self {
+        if kind == crate::job::Kind::Runner && os == Some(crate::job::Os::Windows) {
+            return Self::ApprovedHost;
+        }
+        Self::route(kind, os == Some(crate::job::Os::Macos))
     }
 }
 

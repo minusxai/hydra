@@ -3,18 +3,129 @@
 use super::*;
 use scheduler::worker::RegKind;
 
-fn runner_repo(cfg: &Value, j: &Value) -> Result<String> {
-    let repo = fs::read_to_string(Path::new(s(&cfg["root"])).join("runner"))?;
-    let repo = repo.trim();
-    ensure!(
-        j["runner"] == repo && crate::github::valid_repository_name(repo),
-        "Runner disabled"
-    );
-    Ok(repo.to_owned())
+mod session;
+#[cfg(windows)]
+pub(crate) mod windows;
+
+#[cfg(windows)]
+fn verified(path: &Path, expected: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    let Ok(mut file) = fs::File::open(path) else {
+        return false;
+    };
+    let mut hash = Sha256::new();
+    std::io::copy(&mut file, &mut hash).is_ok() && hex::encode(hash.finalize()) == expected
 }
 
-fn runner_name(j: &Value) -> String {
-    format!("hydra-{}", &s(&j["id"])[..12])
+pub(crate) fn observe_output(reader: impl Read, mut observe: impl FnMut(&str)) {
+    let mut line = Vec::with_capacity(256);
+    for byte in std::io::BufReader::new(reader)
+        .bytes()
+        .map_while(Result::ok)
+    {
+        if matches!(byte, b'\r' | b'\n') {
+            if !line.is_empty() {
+                observe(&String::from_utf8_lossy(&line));
+                line.clear();
+            }
+        } else if line.len() < 8192 {
+            line.push(byte);
+        }
+    }
+    if !line.is_empty() {
+        observe(&String::from_utf8_lossy(&line));
+    }
+}
+
+use crate::job::Os;
+pub(crate) use session::{Session, Slot};
+
+/// Only a local operator can authorize this combination. A hub assignment is
+/// never sufficient authority to run a workflow under the worker account.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Target {
+    pub repo: String,
+    pub os: Os,
+}
+
+impl Target {
+    pub(crate) fn label(&self) -> &'static str {
+        match self.os {
+            Os::Linux => "linux",
+            Os::Macos => "macOS",
+            Os::Windows => "windows",
+        }
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
+        ensure!(
+            crate::github::valid_repository_name(&self.repo),
+            "Invalid repository name"
+        );
+        match self.os {
+            Os::Linux => {}
+            Os::Macos => ensure!(
+                cfg!(all(target_os = "macos", target_arch = "aarch64")),
+                "macOS runners require Apple Silicon and Tart"
+            ),
+            Os::Windows => ensure!(
+                cfg!(all(windows, target_arch = "x86_64")),
+                "Native Windows runners require Windows x64"
+            ),
+        }
+        Ok(())
+    }
+
+    pub(crate) fn read(root: &Path) -> Result<Option<Self>> {
+        let contents = match fs::read_to_string(root.join("runner")) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            other => other?,
+        };
+        // Before OS selection the file contained a slug for a Docker slot.
+        let raw = contents.trim();
+        let target = if crate::github::valid_repository_name(raw) {
+            Self {
+                repo: raw.to_owned(),
+                os: Os::Linux,
+            }
+        } else {
+            serde_json::from_str(raw)?
+        };
+        target.validate()?;
+        Ok(Some(target))
+    }
+
+    fn requested(job: &Value) -> Result<Self> {
+        let os = if job["os"].is_null() {
+            Os::Linux
+        } else {
+            serde_json::from_value(job["os"].clone())?
+        };
+        let target = Self {
+            repo: s(&job["runner"]).to_owned(),
+            os,
+        };
+        target.validate()?;
+        Ok(target)
+    }
+
+    fn enabled(&self, root: &Path) -> Result<bool> {
+        Ok(Self::read(root)?.as_ref() == Some(self))
+    }
+}
+
+fn runner_repo(cfg: &Value, j: &Value) -> Result<String> {
+    let target = Target::requested(j)?;
+    ensure!(
+        target.enabled(Path::new(s(&cfg["root"])))?,
+        "Runner disabled"
+    );
+    Ok(target.repo)
+}
+
+fn runner_name(id: &str) -> String {
+    format!("hydra-{}", &id[..12])
 }
 
 fn start_listener(cfg: &Value, j: &Value, name: &str, services: &Services) -> Result<()> {
@@ -65,34 +176,154 @@ fn start_listener(cfg: &Value, j: &Value, name: &str, services: &Services) -> Re
     Ok(())
 }
 
-pub(super) fn enroll(cfg: &Value, j: &Value, name: &str, services: &Services) -> Result<()> {
-    let repo = runner_repo(cfg, j)?;
-    let label = format!("name={}", runner_name(j));
-    start_listener(cfg, j, name, services)?;
-    crate::github::check_runner_target(&repo, runner_repo(cfg, j)? == repo)?;
-    let config = checked(command(
-        Command::new("gh").args([
-            "api",
-            "--hostname",
-            "github.com",
-            "-X",
-            "POST",
-            &format!("repos/{repo}/actions/runners/generate-jitconfig"),
-            "-f",
-            &label,
-            "-F",
-            "runner_group_id=1",
-            "-f",
-            "labels[]=self-hosted",
-            "-f",
-            "labels[]=hydra",
-            "--jq",
-            ".encoded_jit_config",
-        ]),
+fn registration_request(target: &Target, name: &str) -> Value {
+    json!({"name":name, "runner_group_id":1, "labels":["self-hosted","hydra",target.label()]})
+}
+
+fn jit(root: &Path, target: &Target, ticket: &str) -> Result<String> {
+    let name = runner_name(ticket);
+    crate::github::check_runner_target(&target.repo, target.enabled(root)?)?;
+    ensure!(target.enabled(root)?, "Runner disabled");
+    let response = crate::github::api(
+        &json!({"repo":target.repo}),
+        "actions/runners/generate-jitconfig",
+        Some(registration_request(target, &name)),
         None,
-        30,
-    )?)?;
-    ensure!(!config.is_empty(), "No registration received");
+    )?;
+    let config = s(&response["encoded_jit_config"]);
+    let id = response["runner"]["id"]
+        .as_u64()
+        .filter(|id| *id > 0)
+        .context("Missing registration ID")?;
+    ensure!(
+        response["runner"]["name"] == name && !config.is_empty() && !config.contains(['\r', '\n']),
+        "Invalid registration"
+    );
+    // Save only the GitHub identity, never the single-use credential. A failed
+    // launch or retired listener may otherwise leave an offline registration.
+    let receipt = root.join(format!("hydra-{ticket}.registration"));
+    let mut file = fs::File::create_new(receipt)?;
+    serde_json::to_writer(&mut file, &json!({"repo":target.repo,"id":id}))?;
+    file.sync_all()?;
+    ensure!(target.enabled(root)?, "Runner disabled during enrollment");
+    Ok(config.to_owned())
+}
+
+// The local ticket marker survives crashes and is removed after teardown.
+// A receipt outliving that marker is safe to retry, even after a restart.
+#[derive(Default)]
+struct Registrations {
+    last: Option<Instant>,
+    pending: Option<thread::JoinHandle<()>>,
+}
+
+impl Registrations {
+    fn sweep(&mut self, cfg: &Value, root: &Path, jobs: &[Value]) {
+        if self.pending.as_ref().is_some_and(|t| !t.is_finished())
+            || self
+                .last
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(15))
+        {
+            return;
+        }
+        self.last = Some(Instant::now());
+        let Ok(entries) = fs::read_dir(root) else {
+            return;
+        };
+        let ids: Vec<_> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let file = entry.file_name();
+                let id = file
+                    .to_str()?
+                    .strip_prefix("hydra-")?
+                    .strip_suffix(".registration")?;
+                (valid(id)
+                    && entry.file_type().ok()?.is_file()
+                    && !jobs.iter().any(|j| j["id"] == id))
+                .then(|| id.to_owned())
+            })
+            .collect();
+        if !ids.is_empty() {
+            let root = root.to_owned();
+            let cfg = cfg.clone();
+            self.pending = Some(thread::spawn(move || {
+                for id in ids {
+                    if !registration_stopped(&root, &id, |name| containers::absent(&cfg, name)) {
+                        continue;
+                    }
+                    if deregister(&root, &id).is_err() {
+                        eprintln!(
+                            "Will retry GitHub runner deregistration for {}",
+                            runner_name(&id)
+                        );
+                    }
+                }
+            }));
+        }
+    }
+}
+
+// A crash can leave a Docker ticket whose bridge sweep has since removed
+// the container. Reclaim only an exact Docker marker with proven absence.
+fn registration_stopped(root: &Path, id: &str, absent: impl FnOnce(&str) -> bool) -> bool {
+    let name = format!("hydra-j-{id}");
+    let marker = root.join(&name);
+    match marker.symlink_metadata() {
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        Ok(m) if m.is_file() && m.len() <= BUSY_RUNNER.len() as u64 => {
+            fs::read(&marker).is_ok_and(|b| b == ASSIGNED || b == BUSY_RUNNER)
+                && absent(&name)
+                && fs::remove_file(marker).is_ok()
+        }
+        _ => false,
+    }
+}
+
+/// Called only after the local listener has stopped. A matching display name
+/// alone never authorizes deletion of a registration.
+pub(super) fn deregister(root: &Path, id: &str) -> Result<()> {
+    let name = runner_name(id);
+    let path = root.join(format!("hydra-{id}.registration"));
+    let raw = match fs::read(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        result => result?,
+    };
+    let receipt: Value = serde_json::from_slice(&raw)?;
+    let expected = receipt["id"]
+        .as_u64()
+        .filter(|id| *id > 0)
+        .context("Invalid runner ID")?;
+    ensure!(
+        crate::github::valid_repository_name(s(&receipt["repo"])),
+        "Invalid registration"
+    );
+    let client = json!({"repo":receipt["repo"]});
+    let page = crate::github::api(&client, &format!("actions/runners?name={name}"), None, None)?;
+    if page["total_count"] != 0 {
+        let (kind, actual) = registration(&page, &name);
+        ensure!(
+            matches!(kind, RegKind::Online | RegKind::Offline) && actual == expected,
+            "Registration still busy or changed"
+        );
+        crate::github::api(
+            &client,
+            &format!("actions/runners/{actual}"),
+            None,
+            Some("DELETE"),
+        )?;
+    }
+    fs::remove_file(path)?;
+    Ok(())
+}
+
+pub(super) fn enroll(cfg: &Value, j: &Value, name: &str, services: &Services) -> Result<()> {
+    let target = Target::requested(j)?;
+    ensure!(target.os == Os::Linux, "Expected a Docker runner");
+    let root = Path::new(s(&cfg["root"]));
+    ensure!(target.enabled(root)?, "Runner disabled");
+    start_listener(cfg, j, name, services)?;
+    let config = jit(root, &target, s(&j["id"]))?;
     checked(command(
         engine(cfg)?.args([
             "exec",
@@ -206,7 +437,7 @@ fn registration(page: &Value, label: &str) -> (RegKind, u64) {
 
 fn check_registration(cfg: &Value, j: &Value) -> Option<(RegKind, u64)> {
     let repo = runner_repo(cfg, j).ok()?;
-    let label = runner_name(j);
+    let label = runner_name(s(&j["id"]));
     let endpoint = format!("repos/{repo}/actions/runners?name={label}");
     let result = checked(
         command(
@@ -292,10 +523,9 @@ pub(super) fn check_retirement(
     let present = observe(cfg, name, marker, r);
     if phase == 2 && present && r["runnerState"] != "busy" {
         let disabled = r["runnerState"] == "idle"
-            && Path::new(s(&cfg["root"]))
-                .join("runner")
-                .try_exists()
-                .is_ok_and(|v| !v);
+            && Target::requested(j)
+                .and_then(|t| t.enabled(Path::new(s(&cfg["root"]))))
+                .is_ok_and(|enabled| !enabled);
         if disabled {
             return (true, false);
         }
@@ -350,6 +580,24 @@ mod tests {
 
     fn registered(status: &str, busy: bool, id: u64) -> Value {
         json!({"total_count":1, "runners":[{"name":"hydra-abc","id":id,"status":status,"busy":busy}]})
+    }
+
+    #[test]
+    fn registration_waits_for_docker_absence_and_never_removes_vm_claims() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let id = crate::util::new_id();
+        let path = root.path().join(format!("hydra-j-{id}"));
+        for value in [ASSIGNED, BUSY_RUNNER] {
+            fs::write(&path, value)?;
+            assert!(!registration_stopped(root.path(), &id, |_| false));
+            assert!(path.exists());
+            assert!(registration_stopped(root.path(), &id, |_| true));
+            assert!(!path.exists());
+        }
+        fs::write(&path, br#"{"repo":"org/repo","os":"macos"}"#)?;
+        assert!(!registration_stopped(root.path(), &id, |_| true));
+        assert!(path.exists());
+        Ok(())
     }
 
     #[test]

@@ -19,15 +19,86 @@ window.addEventListener("load", () => {
         check(byId('runner-state').textContent === expected, stage + ' runner state')
         check(document.querySelector('.schematic figcaption strong').textContent, 'Missing stage explanation')
       }
-      check(byId('command').textContent === 'runs-on: [self-hosted, hydra]', 'Runner labels')
+      check(byId('command').textContent === 'runs-on: [self-hosted, hydra, linux]', 'Runner labels')
       check(byId('workflow').querySelector('mark').textContent === byId('command').textContent, 'Inconsistent YAML')
-      check(byId('install').textContent.includes('hydra setup runner OWNER/REPO'), 'Missing setup command')
+      const installText = byId('install').textContent
+      check(installText.includes('hydra setup runner OWNER/REPO'), 'Missing setup command')
+      check(installText.includes('--os macos') && installText.includes('--os windows'), 'Missing platform setup options')
+      check(installText.includes('tart-setup') && installText.includes('config-worker.json') && installText.includes('guest'), 'Missing Tart order and guest budget notes')
+      check(installText.includes('~/.hydra/client') && installText.includes('PATH') && installText.includes('Tailscale.app'), 'Missing packaged client, PATH or Tailscale CLI notes')
+      const workflowText = byId('workflow').textContent
+      for (const label of ['[self-hosted, hydra, linux]', '[self-hosted, hydra, macOS]', '[self-hosted, hydra, windows]']) {
+        check(workflowText.includes(label), 'Missing runner label ' + label)
+      }
+      const workflowCases = {
+        linux: '[self-hosted, hydra, linux]',
+        macos: '[self-hosted, hydra, macOS]',
+        windows: '[self-hosted, hydra, windows]',
+      }
+      for (const [os, expectedLabel] of Object.entries(workflowCases)) {
+        const btn = document.querySelector('[data-workflow-os="' + os + '"]')
+        check(btn, 'Missing workflow OS button ' + os)
+        btn.click()
+        check(btn.getAttribute('aria-pressed') === 'true', os + ' workflow button pressed')
+        check(document.querySelectorAll('[data-workflow-os][aria-pressed="true"]').length === 1, 'One selected workflow OS')
+        const visible = [...document.querySelectorAll('[data-workflow-panel]')].filter(p => !p.hidden)
+        check(visible.length === 1 && visible[0].dataset.workflowPanel === os, 'Only selected OS workflow visible: ' + os)
+        const yaml = visible[0].textContent
+        if (os === 'windows') check(yaml.includes('shell: cmd') && yaml.includes('run: ver'), 'Windows example respects restricted PowerShell policy')
+        check(yaml.includes('name: Hello Hydra') && yaml.includes('runs-on: ' + expectedLabel), 'Standalone YAML for ' + os)
+        for (const [otherOs, otherLabel] of Object.entries(workflowCases)) {
+          if (otherOs !== os) check(!yaml.includes(otherLabel), os + ' YAML must not depend on ' + otherOs)
+        }
+      }
+      document.querySelector('[data-workflow-os="linux"]').click()
+      check(workflowText.includes('[self-hosted, hydra]') && workflowText.includes('Migrate'), 'Missing label migration warning')
+      check(workflowText.includes('Tart') && workflowText.includes('not a sandbox') && workflowText.includes('non-admin'), 'Missing platform safety notes')
+      const platformTable = document.querySelector('.platform-table')
+      check(platformTable && platformTable.querySelectorAll('tbody tr').length === 3, 'Expected 3 runner platform rows')
       for (const a of document.querySelectorAll('a[href^="#"]')) {
         if (a.hash) check(byId(a.hash.slice(1)), a.hash)
       }
-      const hosts = byId('install').textContent
+      const hosts = installText
       for (const platform of ['macOS', 'Windows', 'Linux']) check(hosts.includes(platform), platform + ' host')
       check(document.querySelector('.lead').textContent.includes('Linux container'), 'Missing runner OS')
+      // Social preview and canonical metadata (Open Graph and Twitter/Slack unfurls).
+      const canonical = document.querySelector('link[rel="canonical"]')
+      check(canonical && canonical.getAttribute('href') === 'https://minusxai.github.io/hydra/', 'Canonical URL')
+      const headChildren = [...document.head.children]
+      const styleIndex = headChildren.indexOf(document.querySelector('link[rel="stylesheet"]'))
+      check(styleIndex > 0 && headChildren.indexOf(canonical) < styleIndex, 'Canonical link must appear early in head')
+      const metaContent = (attr, key) => {
+        const el = document.querySelector('meta[' + attr + '="' + key + '"]')
+        check(el && el.getAttribute('content'), 'Missing meta ' + key)
+        check(headChildren.indexOf(el) < styleIndex, 'Meta ' + key + ' must appear early in head')
+        return el.getAttribute('content')
+      }
+      const socialImage = 'https://minusxai.github.io/hydra/hydra.png'
+      check(metaContent('property', 'og:type') === 'website', 'og:type')
+      check(metaContent('property', 'og:site_name') === 'Hydra', 'og:site_name')
+      check(metaContent('property', 'og:url') === 'https://minusxai.github.io/hydra/', 'og:url')
+      const ogTitle = metaContent('property', 'og:title')
+      const ogDesc = metaContent('property', 'og:description')
+      check(ogTitle === 'Hydra · Self-hosted GitHub Actions runners', 'og:title')
+      check(ogDesc === 'Turn idle computers into GitHub Actions runners.', 'og:description')
+      check(metaContent('property', 'og:image') === socialImage, 'og:image')
+      check(metaContent('property', 'og:image:type') === 'image/png', 'og:image:type')
+      check(metaContent('property', 'og:image:width') === '576', 'og:image:width')
+      check(metaContent('property', 'og:image:height') === '576', 'og:image:height')
+      const ogAlt = metaContent('property', 'og:image:alt')
+      check(ogAlt === 'Hydra logo', 'og:image:alt')
+      check(metaContent('name', 'twitter:card') === 'summary', 'twitter:card')
+      const twTitle = metaContent('name', 'twitter:title')
+      const twDesc = metaContent('name', 'twitter:description')
+      check(twTitle === 'Hydra · Self-hosted GitHub Actions runners', 'twitter:title')
+      check(twDesc === 'Turn idle computers into GitHub Actions runners.', 'twitter:description')
+      check(metaContent('name', 'twitter:image') === socialImage, 'twitter:image')
+      const twAlt = metaContent('name', 'twitter:image:alt')
+      check(twAlt === 'Hydra logo', 'twitter:image:alt')
+      for (const value of [ogTitle, ogDesc, ogAlt, twTitle, twDesc, twAlt]) {
+        check(!/\b(linux|macos|windows|tart|docker)\b/i.test(value), 'Social metadata must not claim specific OS: ' + value)
+      }
+
       // Subpath-safe local assets and relative site links (GitHub Pages project path compatibility).
       for (const el of document.querySelectorAll('link[rel="stylesheet"], script[src], a[href]')) {
         const attr = el.hasAttribute('href') ? 'href' : 'src'

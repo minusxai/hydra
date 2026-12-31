@@ -140,11 +140,11 @@
   <p>Only approve devices you trust. Dashboard operators can run commands, read logs and manage volumes. Inference-only workers receive model requests.</p>
   <details id="prep">
     <summary>1. Prepare the device</summary>
-    <p id="prepVpn">On macOS, Windows or Linux with systemd, install Docker with Linux containers and Tailscale. Start Docker and connect to Tailscale with the hub owner’s account.</p>
+    <p id="prepVpn">On macOS, Windows x64 or Linux with systemd, install Docker with Linux containers (on Windows: Docker Desktop in Linux mode or Docker in the default WSL distribution) and Tailscale with its CLI. Start Docker and connect to Tailscale with the hub owner’s account. On macOS with the Tailscale app, the CLI is at /Applications/Tailscale.app/Contents/MacOS/Tailscale (packaged installs find it automatically; hydra setup needs it on PATH or via --cli).</p>
   </details>
   <details id="hubStep">
     <summary>2. Start a hub <small>Skip if already running</small></summary>
-    <p>Choose one always-on Windows PC, Mac or Linux machine. From the checkout, use Bash (Git Bash on Windows) to build and stage Hydra. Add native/target/&lt;host-triple&gt;/release to PATH, initialize the hub and review config-hub.json.</p>
+    <p>Choose one always-on Windows x64 PC, Mac or Linux machine (Git, stable Rust and a host C compiler are needed only to build from source). From the checkout, use Bash (Git Bash on Windows) to build and stage bin/. Put native/target/&lt;host-triple&gt;/release on PATH, initialize the hub in a private directory (copy bin/ there if separate) and review config-hub.json.</p>
     <code>scripts/build-native.sh</code>
     <code>scripts/pack-client.sh</code>
     <code id="hubInit">hydra setup hub</code>
@@ -157,36 +157,36 @@
     <code id="vpnStatus">tailscale ip -4</code>
     <label id="keyField" hidden>New device’s verified NetBird public key<input id="peerKey" autocomplete="off" spellcheck="false"></label>
     <label>New device’s private IPv4 address<input id="peerAddress" inputmode="decimal" placeholder="100.x.x.x" autocomplete="off" spellcheck="false"></label>
-    <p><b>On the hub</b> verify the device and owner, then run this command in the Hydra checkout. Review the budget in config-hub.json and restart the hub.</p>
+    <p><b>On the hub</b> verify the device and owner, then run this command in the hub directory (where config-hub.json lives). Review the budget in config-hub.json and restart the hub.</p>
     <code id="allowCmd">hydra setup allow &lt;device-ip&gt;</code>
     <div id="packClient" role="status" hidden>
-      <p class="red">The client package is missing. Build it in the hub checkout to enable installation.</p>
+      <p class="red">The client package is missing. Stage builds into the hub directory’s bin/ tree to enable installation.</p>
       <code>scripts/pack-client.sh</code>
     </div>
-    <p><b>On the approved device</b> use a fresh directory in Terminal or PowerShell and paste this command. It checks prerequisites, sets up startup at login and reconnects automatically. Rerun to upgrade a packaged client. Keep existing manual workers in place.</p>
+    <p><b>On the approved device</b> use a fresh directory in Terminal or PowerShell and paste this command. It checks prerequisites (including Linux Docker), sets up startup at login and reconnects automatically. Rerun to upgrade a packaged client. Keep existing manual workers in place.</p>
     <label>Device platform<select id="clientPlatform"></select></label>
     <code id="joinCmd">Waiting for the hub’s private address…</code>
     <p>Check for an online device above, then run the sample workflow from the dashboard. If the device stays offline, check its status locally.</p>
     <code id="statusCmd">Waiting for the hub’s private address…</code>
   </details>
-  <p>The optional GitHub commands below use a source checkout with a configured worker. They are independent of Hydra’s workflow scheduler.</p>
+  <p>The optional GitHub commands below run from the worker directory containing config-worker.json — no source checkout is required. For a packaged client, run them from ~/.hydra/client with ./current/hydra (or %USERPROFILE%\.hydra\client with .\current\hydra.exe in PowerShell). Sign in to gh as the worker’s OS user and keep gh on the worker service’s PATH. These options are independent of Hydra’s workflow scheduler.</p>
   <details>
     <summary>4. Watch GitHub Actions <small>Optional</small></summary>
-    <p>On one worker, install the GitHub CLI and sign in with access to the repository. Replace OWNER/REPO below. Restart the worker afterward.</p>
+    <p>On one worker, install the GitHub CLI and sign in as the worker’s user with access to the repository. Run the setup command from the worker directory (using ./current/hydra or .\current\hydra.exe on a packaged client), replace OWNER/REPO and restart the worker afterward.</p>
     <code>gh auth login</code>
     <code>hydra setup watch OWNER/REPO</code>
     <p>Polling reads workflow history without changing CI or opening a public endpoint. You can stop here.</p>
   </details>
   <details>
     <summary>5. Add a GitHub-managed runner <small>Optional</small></summary>
-    <p>For a trusted private repository, run this on one enrolled worker with GitHub admin access. Reserve one core and 2 GB RAM for the runner. Only enable this if all workflow authors can be trusted.</p>
-    <code>hydra setup runner OWNER/REPO</code>
-    <p>GitHub assigns these jobs. Set the workflow’s runs-on value to [self-hosted, hydra]. The worker holds an outbound connection for GitHub to send one job, then replaces the container. The one-minute refresh only updates the history view. The runner has outbound network access.</p>
+    <p>For a trusted private repository, run gh auth login as the worker’s OS user with repository admin access and keep gh on the worker service’s PATH. Run setup runner from the worker directory (packaged macOS/Linux: cd ~/.hydra/client &amp;&amp; ./current/hydra ...; packaged Windows PowerShell: Set-Location "$HOME/.hydra/client"; .\current\hydra.exe ...; manual worker: hydra ...). One slot per worker. Enrollment still requires Linux Docker; at runtime only --os linux uses Docker. Default --os linux runs a fresh non-root Linux container on any supported host (1 CPU, 2 GiB RAM, 1 GiB disk + image space). Optional --os macos requires Apple Silicon (arm64): run tart-setup first, merge the printed tart block into config-worker.json and restart the worker, and on the hub set "guest":{"cpu":2,"ram":4} (or raise device ram to at least 4 GiB if guest is unset) and restart the hub; runs a fresh internet-accessible arm64 macOS Tart clone per job (holds device exclusively; Xcode only if in base; 2 CPU, 4 GiB RAM, 4 GiB disk). Optional --os windows runs natively on Windows x64 as the worker’s signed-in user with Job Object process cleanup only — not a sandbox (1 CPU, 2 GiB RAM, 4 GiB disk; use a dedicated non-admin Windows account for trusted jobs only).</p>
+    <code>hydra setup runner OWNER/REPO [--os linux|macos|windows]</code>
+    <p>GitHub assigns these jobs (Hydra’s own workflow parser is unchanged). Set runs-on to [self-hosted, hydra, linux], [self-hosted, hydra, macOS] or [self-hosted, hydra, windows]. Migrate old unqualified [self-hosted, hydra] workflows before mixing platforms because it matches every OS. Each runner takes one job over an outbound connection, then Hydra replaces it. Disable from the same worker directory with setup runner off. The one-minute refresh only updates the history view.</p>
     <code>hydra setup runner off</code>
   </details>
   <details>
     <summary>6. Refresh history via webhook <small>Optional</small></summary>
-    <p>For event delivery, run the setup command on the watching worker. It starts a separate listener and guides you through Tailscale Funnel and GitHub webhook registration.</p>
+    <p>For event delivery on Tailscale, run the setup command from the watching worker’s directory. It starts a separate listener and guides you through Tailscale Funnel and GitHub webhook registration.</p>
     <code>hydra setup webhook OWNER/REPO</code>
     <p>Get Tailnet admin approval and repository webhook permissions first. Funnel exposes only the webhook listener. Keep the dashboard and API private. HTTPS certificate names appear in public transparency logs.</p>
   </details>

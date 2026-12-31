@@ -3,6 +3,7 @@
 // webhook actions contact GitHub. No command enables public ingress.
 use crate::{
     github::api,
+    job::Os,
     network::identity::{
         self, DiscoveredPeer, DiscoverySnapshot, PeerTrust, Provider, ProviderConfig,
     },
@@ -16,11 +17,12 @@ use std::{fs, io::Write, path::Path, process::Command};
 mod tests;
 mod webhook;
 
-const USAGE: &str = "hydra setup hub [--provider tailscale|netbird] [--cli PATH] | join HUB_IP [--provider tailscale|netbird] [--key PEER_KEY] [--cli PATH] | allow DEVICE_IP [--key PEER_KEY] | watch OWNER/REPO | runner OWNER/REPO|off | webhook OWNER/REPO";
+const USAGE: &str = "hydra setup hub [--provider tailscale|netbird] [--cli PATH] | join HUB_IP [--provider tailscale|netbird] [--key PEER_KEY] [--cli PATH] | allow DEVICE_IP [--key PEER_KEY] | watch OWNER/REPO | runner OWNER/REPO [--os linux|macos|windows] | runner off | webhook OWNER/REPO";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SetupArgs {
     action: String,
+    os: Option<Os>,
     value: String,
     provider: Option<Provider>,
     key: Option<String>,
@@ -31,6 +33,7 @@ fn parse_args(args: &[String]) -> Result<Option<SetupArgs>> {
     if args.is_empty() || matches!(args, [a] if a == "--help") {
         return Ok(None);
     }
+    let mut os = None;
     let mut positional: Vec<&str> = Vec::new();
     let mut provider: Option<Provider> = None;
     let mut key: Option<String> = None;
@@ -50,6 +53,12 @@ fn parse_args(args: &[String]) -> Result<Option<SetupArgs>> {
             "Missing value for {flag}"
         );
         match flag {
+            "--os" if os.is_none() => {
+                os = Some(
+                    serde_json::from_value(json!(value.to_ascii_lowercase()))
+                        .context("Expected --os linux, macos or windows")?,
+                );
+            }
             "--provider" if provider.is_none() => provider = Some(Provider::parse(value)?),
             "--key" if key.is_none() => key = Some(value.to_owned()),
             "--cli" if cli.is_none() => cli = Some(value.to_owned()),
@@ -69,7 +78,12 @@ fn parse_args(args: &[String]) -> Result<Option<SetupArgs>> {
             "--key is only valid with allow or join"
         );
     }
+    ensure!(
+        os.is_none() || (action == "runner" && value != "off"),
+        "--os only applies when enabling a runner"
+    );
     Ok(Some(SetupArgs {
+        os,
         action: action.to_owned(),
         value: value.to_owned(),
         provider,
@@ -118,6 +132,14 @@ pub fn run(args: &[String]) -> Result<()> {
     let base = Path::new(".");
     let provider = resolve_setup_provider(base, &parsed)?;
     let snapshot = identity::read_snapshot(&provider, 15)?;
+    if parsed.action == "runner" {
+        return configure_runner(
+            base,
+            &parsed.value,
+            parsed.os.unwrap_or(Os::Linux),
+            snapshot.healthy,
+        );
+    }
     configure_with_snapshot(
         base,
         &snapshot,
@@ -321,27 +343,15 @@ fn configure_with_snapshot(
                 }
             }
         }
-        "runner" | "watch" | "webhook" => {
+        #[cfg(test)]
+        "runner" => configure_runner(base, value, Os::Linux, snapshot.healthy)?,
+        "watch" | "webhook" => {
             let mut cfg = read(&worker)?;
             let root = base.join(cfg["root"].as_str().context("Missing worker root")?);
-            let runner = root.join("runner");
-            if action == "runner" && value == "off" {
-                match fs::remove_file(runner) {
-                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-                    _ => {}
-                }
-                println!("Enrollment disabled. Finish active checks before removing the runner.");
-                return Ok(());
-            }
             let syntax_ok = crate::github::valid_repository_name(value);
             ensure!(syntax_ok, "Specify OWNER/REPO.");
             let target = json!({"repo":value});
-            if action == "runner" {
-                crate::github::check_runner_target(value, snapshot.healthy)?;
-                pull(&cfg, worker::RUNNER_IMAGE)?;
-                write(&runner, value.as_bytes(), true)?;
-                println!("Enabled one ephemeral Actions slot. Use runs-on: [self-hosted, hydra].");
-            } else if action == "watch" {
+            if action == "watch" {
                 api(&target, "actions/runs?per_page=1", None, None)?;
                 cfg["repo"] = json!(value);
                 save(&worker, &cfg, true)?;
@@ -364,6 +374,45 @@ fn configure_with_snapshot(
         }
         _ => bail!("{USAGE}"),
     }
+    Ok(())
+}
+
+fn configure_runner(base: &Path, repo: &str, os: Os, healthy: bool) -> Result<()> {
+    let cfg = read(&base.join("config-worker.json"))?;
+    let root = base.join(cfg["root"].as_str().context("Missing worker root")?);
+    let path = root.join("runner");
+    if repo == "off" {
+        match fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        println!("Enrollment disabled. Active jobs can finish.");
+        return Ok(());
+    }
+    ensure!(healthy, "Connect the configured private network first");
+    let target = worker::listener::Target {
+        repo: repo.to_owned(),
+        os,
+    };
+    target.validate()?;
+    crate::github::check_runner_target(repo, healthy)?;
+    match os {
+        Os::Linux => pull(&cfg, worker::RUNNER_IMAGE)?,
+        Os::Macos => crate::accelerator::tart::runner::prepare(&cfg)?,
+        #[cfg(not(windows))]
+        Os::Windows => bail!("Windows host required"),
+        #[cfg(windows)]
+        Os::Windows => {
+            eprintln!("Windows workflows have native access as this user. Use a dedicated account and trusted jobs only.");
+            worker::listener::windows::prepare(&root)?;
+        }
+    }
+    fs::create_dir_all(&root)?;
+    write(&path, &serde_json::to_vec(&target)?, true)?;
+    println!(
+        "Enabled one ephemeral Actions slot. Use runs-on: [self-hosted, hydra, {}].",
+        target.label()
+    );
     Ok(())
 }
 

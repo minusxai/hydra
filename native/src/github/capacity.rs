@@ -64,7 +64,7 @@ pub(super) fn accepts(c: &Value, j: &Job) -> bool {
         disallowed_kind,
         target_ok,
         checkout_ok,
-        is_linux: !j.macos(),
+        is_linux: matches!(j.spec.constraints.os, None | Some(crate::job::Os::Linux)),
         is_x64: matches!(j.required_arch(), Ok(None | Some(Arch::X64))),
         // The hosted executor has fixed limits, so pids and shm stay local too.
         needs_gpu_or_xcode: r.gpu.is_some()
