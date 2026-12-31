@@ -25,7 +25,9 @@ The overview shows free and total CPU, RAM, GPU memory and disk side by side. A 
 
 Use a **private GitHub repository you administer**. Only run code you trust, including code from pull requests. The runner can reach the internet.
 
-This example uses a Mac or Linux machine with Git, Rust, the GitHub CLI, a Linux Docker engine and Tailscale signed in. For other setups, see [Windows installation](INSTALL.md) or [NetBird enrollment](docs/network.md).
+Use macOS, Windows or Linux with Git, Rust, the GitHub CLI, a Linux Docker engine and Tailscale signed in (or [enroll with NetBird](docs/network.md)). On Windows use Docker Desktop in Linux container mode or [Docker in the default WSL distribution](INSTALL.md#linux-relay-and-windows-handling).
+
+**The host and the job can have different operating systems.** The Actions runner always runs Linux inside Docker. Keep jobs requiring Xcode or native Windows tools on an appropriate runner. For macOS builds, Hydra can also schedule [Tart guests](SYNTAX.md) directly on Apple Silicon.
 
 ### Start a runner
 
@@ -40,6 +42,8 @@ cd ~/hydra-local
 hydra setup hub
 hydra hub
 ```
+
+In PowerShell, replace `mkdir -m 700 ~/hydra-local` with `New-Item -ItemType Directory -Path "$HOME/hydra-local"`.
 
 In a second terminal, replace `HUB_IP` with that address and `OWNER/REPO` with your private repository. Keep `gh` on the worker’s PATH. Skip login if you’re already signed in to GitHub.com.
 

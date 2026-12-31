@@ -25,6 +25,9 @@ window.addEventListener("load", () => {
       for (const a of document.querySelectorAll('a[href^="#"]')) {
         if (a.hash) check(byId(a.hash.slice(1)), a.hash)
       }
+      const hosts = byId('install').textContent
+      for (const platform of ['macOS', 'Windows', 'Linux']) check(hosts.includes(platform), platform + ' host')
+      check(document.querySelector('.lead').textContent.includes('Linux container'), 'Missing runner OS')
       // Subpath-safe local assets and relative site links (GitHub Pages project path compatibility).
       for (const el of document.querySelectorAll('link[rel="stylesheet"], script[src], a[href]')) {
         const attr = el.hasAttribute('href') ? 'href' : 'src'

@@ -631,8 +631,15 @@ div.steps {
   padding: 0;
 }
 
+.steps details,
 .steps pre + p {
   margin-top: 1rem;
+}
+
+.steps summary {
+  color: var(--signal);
+  cursor: pointer;
+  font-weight: 600;
 }
 
 mark {

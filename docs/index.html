@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hydra · Self-hosted GitHub Actions runners on your own machines</title>
-<meta name="description" content="Turn idle computers into single-job GitHub Actions runners for trusted private repositories. Run Linux CI in Docker and save GitHub-hosted minutes.">
+<meta name="description" content="Run GitHub Actions on macOS, Windows or Linux computers you already own. Each job gets a fresh Linux container and uses zero GitHub-hosted minutes.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='none' stroke='%231248c9' stroke-width='6' stroke-linecap='round' d='M6 5v10q0 6 6 6h16q6 0 6-6V5M20 5v30M6 35v-8q0-6 6-6m22 14v-8q0-6-6-6'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="home.css">
 <script defer src="home.js"></script>
@@ -29,7 +29,7 @@
   <section class="hero" aria-labelledby="hero-title">
     <div class="hero-copy">
       <h1 id="hero-title">Turn idle computers into GitHub Actions runners.</h1>
-      <p class="lead">Save GitHub-hosted minutes by running Linux jobs on hardware you already own. Keep your workflows. Hydra gives each job a fresh Docker runner.</p>
+      <p class="lead">Use your Mac, Windows PC or Linux machine to save GitHub-hosted minutes. Keep your workflows. Hydra runs each job in a fresh Linux container.</p>
       <div class="actions">
         <a class="primary" href="#install">Set up a runner</a>
         <a class="secondary" href="#workflow">See example YAML</a>
@@ -101,7 +101,7 @@
   <section class="band split" id="install" aria-labelledby="install-title">
     <div class="band-intro">
       <h2 id="install-title">Start with one machine and one private repo.</h2>
-      <p>Use a Mac or Linux computer with Git, Rust, the GitHub CLI, a Linux Docker engine and Tailscale signed in. You’ll need admin access to a private repository where you trust everyone who can run code.</p>
+      <p>Start on macOS, Windows or Linux with Git, Rust, the GitHub CLI, Tailscale and Docker running Linux containers. Choose a private repository you administer where you trust everyone who can run code.</p>
       <p>Each runner reserves one CPU and 2 GiB of memory, even while waiting. Keep the machine online and allow outbound access to GitHub. No public webhook is required.</p>
       <div class="doc-links">
         <a href="https://github.com/minusxai/hydra/blob/main/README.md#run-your-first-github-actions-job">Full runner guide</a>
@@ -112,7 +112,7 @@
     </div>
     <ol class="steps">
       <li>
-        <p>Build Hydra and start a private hub. Leave this terminal open.</p>
+        <p>Build Hydra and start a private hub. Leave this terminal open. On Windows, use PowerShell and the directory commands below.</p>
         <pre><code>git clone https://github.com/minusxai/hydra.git
 cd hydra
 cargo install --locked --path native
@@ -120,6 +120,12 @@ mkdir -m 700 ~/hydra-local
 cd ~/hydra-local
 hydra setup hub
 hydra hub</code></pre>
+        <details>
+          <summary>Windows PowerShell</summary>
+          <p>Use Docker Desktop in Linux container mode or Docker in your default WSL distribution. Replace the <code>mkdir</code> and <code>cd ~/hydra-local</code> lines above with these commands.</p>
+          <pre><code>New-Item -ItemType Directory -Path "$HOME/hydra-local"
+Set-Location "$HOME/hydra-local"</code></pre>
+        </details>
       </li>
       <li>
         <p>In another terminal, use the printed hub address and your private repository name. Sign in to GitHub if needed.</p>
@@ -139,7 +145,7 @@ hydra worker</code></pre>
     <div class="band-intro">
       <h2 id="workflow-title">Try it in one workflow.</h2>
       <p>Save this example as <code>.github/workflows/hello.yml</code> on your private repo’s default branch. Choose <strong>Actions → Hello Hydra → Run workflow</strong>. Look for <code>Linux</code> and the CPU architecture in the job log.</p>
-      <p>For an existing job, change its <code>runs-on</code> line. Check that the job installs the tools it needs. The runner image differs from <code>ubuntu-latest</code>.</p>
+      <p>For an existing job, change its <code>runs-on</code> line. Check that the job installs the tools it needs. The image differs from <code>ubuntu-latest</code>. The job sees Linux even on a Mac or Windows PC. Jobs that need Xcode or native Windows tools require a different runner.</p>
     </div>
     <div class="steps">
       <pre><code>name: Hello Hydra
