@@ -68,7 +68,6 @@ fn grants_are_opaque_and_reject_untrusted_jobs() -> Result<()> {
 
 #[cfg(unix)]
 fn git_fixture(path: &std::path::Path) -> Result<(Value, Value)> {
-    use std::os::unix::fs::PermissionsExt;
     let (cfg, mut j) = secret_job(path);
     j.as_object_mut().unwrap().remove("secrets");
     let git = |args: &[&str]| -> Result<String> {
@@ -92,13 +91,12 @@ fn git_fixture(path: &std::path::Path) -> Result<(Value, Value)> {
     ])?;
     j["sha"] = json!(git(&["rev-parse", "HEAD"])?);
     let shim = path.join("git");
-    fs::write(
+    crate::test_script::write_executable(
         &shim,
         r#"#!/bin/sh
 exec git -c "url.$(dirname "$0")/.git.insteadOf=https://github.com/example/project.git" "$@"
 "#,
     )?;
-    fs::set_permissions(shim, fs::Permissions::from_mode(0o700))?;
     Ok((cfg, j))
 }
 
@@ -212,10 +210,8 @@ esac
 
 #[cfg(unix)]
 fn fake_engine(root: &std::path::Path) -> Result<Value> {
-    use std::os::unix::fs::PermissionsExt;
     let engine = root.join("docker");
-    fs::write(&engine, ENGINE)?;
-    fs::set_permissions(&engine, fs::Permissions::from_mode(0o700))?;
+    crate::test_script::write_executable(&engine, ENGINE)?;
     fs::create_dir(root.join("volumes"))?;
     Ok(json!({"root":root,"node":"fixture","docker":engine,"args":[]}))
 }
@@ -645,7 +641,6 @@ fn docker_secret_stdin_delivery() -> Result<()> {
 #[cfg(unix)]
 #[test]
 fn an_image_is_built_once_from_only_the_files_it_declares() -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir()?;
     let (mut cfg, mut j) = git_fixture(tmp.path())?;
     let git = |args: &[&str]| -> Result<String> {
@@ -674,7 +669,7 @@ fn an_image_is_built_once_from_only_the_files_it_declares() -> Result<()> {
     };
     // An engine that knows the images it built and records what each build was sent.
     let docker = tmp.path().join("docker");
-    fs::write(
+    crate::test_script::write_executable(
         &docker,
         r#"#!/bin/sh
 set -eu
@@ -693,7 +688,6 @@ case "$1 ${2:-}" in
 esac
 "#,
     )?;
-    fs::set_permissions(&docker, fs::Permissions::from_mode(0o700))?;
     fs::write(tmp.path().join("images"), "")?;
     cfg["docker"] = json!(docker);
     cfg["repositories"][0]["builds"] = json!(["push"]);

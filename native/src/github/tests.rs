@@ -55,7 +55,6 @@ fn signed_events_verify_identity_and_deduplicate() {
 #[cfg(unix)]
 #[test]
 fn reporter_retries_use_unique_runner_names_and_clean_up_failures() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
     let gh_log = dir.path().join("gh.log");
@@ -64,9 +63,9 @@ fn reporter_retries_use_unique_runner_names_and_clean_up_failures() {
     fs::write(&seen, "hydra-manual-check-11-2\n").unwrap();
 
     let gh = dir.path().join("gh");
-    fs::write(
+    crate::test_script::write_executable(
         &gh,
-        format!(
+        &format!(
             r#"#!/bin/sh
 set -eu
 method="GET"
@@ -100,12 +99,11 @@ fi
         ),
     )
     .unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
 
     let docker = dir.path().join("docker");
-    fs::write(
+    crate::test_script::write_executable(
         &docker,
-        format!(
+        &format!(
             r#"#!/bin/sh
 set -eu
 sub="$1"
@@ -137,7 +135,6 @@ exit 1
         ),
     )
     .unwrap();
-    fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
 
     let config = json!({
         "repo": "org/repo",
@@ -238,7 +235,6 @@ fn repository_refs_migration_and_lanes_push_policy_validation() {
 #[cfg(unix)]
 #[test]
 fn main_push_serial_coalesce_cooldown_and_manual_cancel() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let tip_file = dir.path().join("tip");
     let before_file = dir.path().join("before");
@@ -248,9 +244,9 @@ fn main_push_serial_coalesce_cooldown_and_manual_cancel() {
     let yaml_len = workflow_yaml.len();
 
     let gh = dir.path().join("gh");
-    fs::write(
+    crate::test_script::write_executable(
         &gh,
-        format!(
+        &format!(
             r#"#!/bin/sh
 set -eu
 route=""
@@ -308,7 +304,6 @@ esac
         ),
     )
     .unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
 
     let mut hub = Hub::open(json!({
         "db": ":memory:",
@@ -527,10 +522,9 @@ esac
 #[cfg(unix)]
 #[test]
 fn a_push_is_compared_with_the_last_revision_that_passed() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let gh = dir.path().join("gh");
-    fs::write(
+    crate::test_script::write_executable(
         &gh,
         r#"#!/bin/sh
 set -eu
@@ -551,7 +545,6 @@ esac
 "#,
     )
     .unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
     let mut hub = Hub::open(json!({"db":":memory:",
         "devices":{"pc":{"cpu":8,"ram":16,"disk":20,"repositoryIds":[1]}}}))
     .unwrap();

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hydra — Run jobs across your own computers</title>
-<meta name="description" content="Hydra schedules jobs and services across the computers you already own. One private queue, per-machine budgets, persistent storage and a verified decision kernel.">
+<title>Hydra · Self-hosted GitHub Actions runners on your own machines</title>
+<meta name="description" content="Run GitHub Actions on macOS, Windows or Linux computers you already own. Each job gets a fresh Linux container and uses zero GitHub-hosted minutes.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='none' stroke='%231248c9' stroke-width='6' stroke-linecap='round' d='M6 5v10q0 6 6 6h16q6 0 6-6V5M20 5v30M6 35v-8q0-6 6-6m22 14v-8q0-6-6-6'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="home.css">
 <script defer src="home.js"></script>
@@ -17,11 +17,10 @@
     <span>Hydra</span>
   </a>
   <nav aria-label="Primary">
-    <a href="#resources">How it works</a>
-    <a href="#integrations">CI</a>
-    <a href="#verification">Verification</a>
+    <a href="#install">Set up a runner</a>
+    <a href="#integrations">CI options</a>
+    <a href="#resources">Beyond CI</a>
     <a href="state-model.html">Architecture</a>
-    <a href="#install">Get started</a>
     <a class="nav-repo" href="https://github.com/minusxai/hydra">GitHub</a>
   </nav>
 </header>
@@ -29,30 +28,29 @@
 <main id="main">
   <section class="hero" aria-labelledby="hero-title">
     <div class="hero-copy">
-      <h1 id="hero-title">Your laptop is busy.<br>Your desktop isn’t.</h1>
-      <p class="lead">Send work to one private queue. Hydra finds a computer with the right tools and enough room. You choose how much CPU, memory and disk each machine can share.</p>
+      <h1 id="hero-title">Turn idle computers into GitHub Actions runners.</h1>
+      <p class="lead">Use your Mac, Windows PC or Linux machine to save GitHub-hosted minutes. Keep your workflows. Hydra runs each job in a fresh Linux container.</p>
       <div class="actions">
-        <a class="primary" href="#install">Run your first job</a>
-        <a class="secondary" href="state-model.html">Explore the state machine</a>
+        <a class="primary" href="#install">Set up a runner</a>
+        <a class="secondary" href="#workflow">See example YAML</a>
       </div>
-      <ul class="facts" aria-label="Key characteristics">
-        <li>Single Rust binary</li>
-        <li>Tailscale or NetBird</li>
-        <li>Private by default</li>
-        <li>MIT licensed</li>
+      <ul class="facts" aria-label="Runner requirements">
+        <li>Trusted private repos</li>
+        <li>1 CPU · 2 GiB per runner</li>
+        <li>$0 for Hydra · MIT license</li>
       </ul>
     </div>
 
-    <figure class="schematic" aria-label="Interactive placement example">
+    <figure class="schematic" aria-label="Example GitHub Actions job on a self-hosted runner">
       <div class="schematic-bar">
-        <div class="choices" role="group" aria-label="Choose an example job">
-          <button type="button" aria-pressed="true" data-job="linux">Linux test</button>
-          <button type="button" aria-pressed="false" data-job="mac">macOS build</button>
-          <button type="button" aria-pressed="false" data-job="files">Read a file</button>
+        <div class="choices" role="group" aria-label="Step through a job">
+          <button type="button" aria-pressed="false" data-stage="queue">1. Queue</button>
+          <button type="button" aria-pressed="true" data-stage="run">2. Run</button>
+          <button type="button" aria-pressed="false" data-stage="replace">3. Replace</button>
         </div>
-        <span class="req-pill" id="requirement">Linux, 2 cores</span>
+        <span class="req-pill">0 hosted minutes</span>
       </div>
-      <svg class="diagram" viewBox="0 0 516 340" aria-hidden="true" data-active="desktop">
+      <svg class="diagram" viewBox="0 0 516 340" aria-hidden="true" data-active="run">
         <defs>
           <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle r="1.25" cx="8" cy="8" fill="#c2d4f6"/></pattern>
         </defs>
@@ -60,11 +58,9 @@
         <rect width="516" height="340" rx="12" fill="url(#dots)"/>
         <path class="cable" d="M83 188v-46q0-14 14-14h322q14 0 14 14v46M258 188V88"/>
         <path class="trace desktop" d="M258 88v100"/>
-        <path class="trace mac" d="M258 88v40h161q14 0 14 14v46"/>
-        <path class="trace laptop" d="M258 88v40H97q-14 0-14 14v46"/>
-        <rect x="142" y="16" width="232" height="72" rx="12" fill="#0f2347"/>
-        <text x="258" y="42" fill="#a9c7fa" font-size="14" font-weight="550">Hydra hub</text>
-        <text id="command" x="258" y="68" fill="#ffffff" font-size="17" font-weight="650">npm test</text>
+        <rect x="95" y="16" width="326" height="72" rx="12" fill="#0f2347"/>
+        <text x="258" y="43" fill="#a9c7fa" font-size="16" font-weight="600">GitHub Actions</text>
+        <text id="command" x="258" y="68" fill="#ffffff" font-size="16" font-weight="650">runs-on: [self-hosted, hydra]</text>
         <g class="machine laptop" transform="translate(20 172)">
           <rect x="12" y="5" width="102" height="69" rx="7"/>
           <rect class="screen" x="19" y="12" width="88" height="55" rx="2"/>
@@ -92,55 +88,83 @@
           <text x="258" y="282">Desktop</text>
           <text x="433" y="282">Mac</text>
         </g>
-        <g fill="#384e72" font-size="14.5">
-          <text x="83" y="304">1 core free</text>
-          <text x="258" y="304">6 cores free</text>
-          <text x="433" y="304">4 cores free</text>
-        </g>
-        <g fill="#4f658b" font-size="13">
-          <text x="83" y="323">Holds volume</text>
-          <text x="258" y="323">Linux Docker</text>
-          <text x="433" y="323">macOS Tart</text>
+        <g fill="#384e72" font-size="16">
+          <text x="83" y="308">Offline</text>
+          <text x="258" y="308" id="runner-state" fill="#1248c9" font-weight="650">Running tests</text>
+          <text x="433" y="308">Busy</text>
         </g>
       </svg>
-      <figcaption aria-live="polite"><strong>Desktop picked.</strong> The test needs two cores. The laptop only has one free, and the desktop has Docker ready.</figcaption>
+      <figcaption aria-live="polite"><strong>GitHub assigns the job.</strong> The desktop runs the tests in a Linux container. Follow the logs and see the result in Actions.</figcaption>
     </figure>
   </section>
 
-  <section class="band split" id="resources" aria-labelledby="resources-title">
+  <section class="band split" id="install" aria-labelledby="install-title">
     <div class="band-intro">
-      <h2 id="resources-title">One private hub.<br>Four things to know.</h2>
-      <p>The hub keeps queue state and history in SQLite, serves a local dashboard and never requires a public domain or hosted control plane. Workers advertise their executors and pull assignments over your private network.</p>
+      <h2 id="install-title">Start with one machine and one private repo.</h2>
+      <p>Start on macOS, Windows or Linux with Git, Rust, the GitHub CLI, Tailscale and Docker running Linux containers. Choose a private repository you administer where you trust everyone who can run code.</p>
+      <p>Each runner reserves one CPU and 2 GiB of memory, even while waiting. Keep the machine online and allow outbound access to GitHub. No public webhook is required.</p>
       <div class="doc-links">
-        <a href="https://github.com/minusxai/hydra/blob/main/docs/architecture.md">Read architecture guide</a>
-        <a href="state-model.html">Open interactive state machine</a>
+        <a href="https://github.com/minusxai/hydra/blob/main/README.md#run-your-first-github-actions-job">Full runner guide</a>
+        <a href="https://github.com/minusxai/hydra/blob/main/INSTALL.md">Add another machine</a>
+        <a href="https://github.com/minusxai/hydra/blob/main/docs/network.md">Use NetBird</a>
+        <a href="https://github.com/minusxai/hydra/blob/main/SECURITY.md">Security model</a>
       </div>
     </div>
-    <dl class="resource-list">
-      <div>
-        <dt>Node</dt>
-        <dd>A machine that contributes compute. Workers authenticate through Tailscale or NetBird and advertise separate executors for containers, macOS guests or approved profiles.</dd>
-      </div>
-      <div>
-        <dt>Job</dt>
-        <dd>A command that runs to completion in a Linux container, a disposable macOS virtual machine or an approved native environment.</dd>
-      </div>
-      <div>
-        <dt>Service</dt>
-        <dd>A process that stays available. Keep T3 or Pi running beside its files, or launch an on-demand PostgreSQL dependency that stops once the last consumer finishes.</dd>
-      </div>
-      <div>
-        <dt>Volume</dt>
-        <dd>Files that survive between jobs on one node. Any job mounting that volume runs there, requests its own CPU and RAM, and holds exclusive shell access until it exits.</dd>
-      </div>
-    </dl>
+    <ol class="steps">
+      <li>
+        <p>Build Hydra and start a private hub. Leave this terminal open. On Windows, use PowerShell and the directory commands below.</p>
+        <pre><code>git clone https://github.com/minusxai/hydra.git
+cd hydra
+cargo install --locked --path native
+mkdir -m 700 ~/hydra-local
+cd ~/hydra-local
+hydra setup hub
+hydra hub</code></pre>
+        <details>
+          <summary>Windows PowerShell</summary>
+          <p>Use Docker Desktop in Linux container mode or Docker in your default WSL distribution. Replace the <code>mkdir</code> and <code>cd ~/hydra-local</code> lines above with these commands.</p>
+          <pre><code>New-Item -ItemType Directory -Path "$HOME/hydra-local"
+Set-Location "$HOME/hydra-local"</code></pre>
+        </details>
+      </li>
+      <li>
+        <p>In another terminal, use the printed hub address and your private repository name. Sign in to GitHub if needed.</p>
+        <pre><code>cd ~/hydra-local
+gh auth login
+hydra setup join HUB_IP
+hydra setup runner OWNER/REPO
+hydra worker</code></pre>
+      </li>
+      <li>
+        <p>Wait for the runner to appear as <strong>Idle</strong> under <strong>Settings → Actions → Runners</strong> in your repository.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="band split" id="workflow" aria-labelledby="workflow-title">
+    <div class="band-intro">
+      <h2 id="workflow-title">Try it in one workflow.</h2>
+      <p>Save this example as <code>.github/workflows/hello.yml</code> on your private repo’s default branch. Choose <strong>Actions → Hello Hydra → Run workflow</strong>. Look for <code>Linux</code> and the CPU architecture in the job log.</p>
+      <p>For an existing job, change its <code>runs-on</code> line. Check that the job installs the tools it needs. The image differs from <code>ubuntu-latest</code>. The job sees Linux even on a Mac or Windows PC. Jobs that need Xcode or native Windows tools require a different runner.</p>
+    </div>
+    <div class="steps">
+      <pre><code>name: Hello Hydra
+on: workflow_dispatch
+permissions: {}
+jobs:
+  hello:
+    <mark>runs-on: [self-hosted, hydra]</mark>
+    steps:
+      - run: uname -sm</code></pre>
+      <p>A ten-minute job on your computer uses zero GitHub-hosted runner minutes. You still pay for your hardware and power. <a href="https://docs.github.com/en/billing/concepts/product-billing/github-actions">GitHub storage and hosted jobs</a> can incur charges.</p>
+    </div>
   </section>
 
   <section class="band" id="integrations" aria-labelledby="integrations-title">
     <div class="band-header">
       <div>
-        <h2 id="integrations-title">Keep your CI workflow.</h2>
-        <p>Look up a change in a trusted private repository. Nothing runs until you ask. For automatic builds on GitHub, connect a signed webhook or add a runner.</p>
+        <h2 id="integrations-title">Who assigns the job?</h2>
+        <p>For self-hosted runners, GitHub picks a machine. If every matching runner is busy, the job waits. For Hydra to choose a machine or use optional paid overflow, connect a signed GitHub webhook and a Hydra workflow.</p>
       </div>
       <div class="doc-links">
         <a href="https://github.com/minusxai/hydra/blob/main/docs/integrations.md">Integrations and services</a>
@@ -234,10 +258,39 @@
     </div>
   </section>
 
+  <section class="band split" id="resources" aria-labelledby="resources-title">
+    <div class="band-intro">
+      <h2 id="resources-title">Beyond GitHub Actions</h2>
+      <p>You can also send work directly to Hydra. Its private hub picks a machine, tracks resources and shows progress on a dashboard. These jobs use Hydra’s own queue.</p>
+      <div class="doc-links">
+        <a href="https://github.com/minusxai/hydra/blob/main/docs/architecture.md">Read architecture guide</a>
+        <a href="state-model.html">Open interactive state machine</a>
+      </div>
+    </div>
+    <dl class="resource-list">
+      <div>
+        <dt>Node</dt>
+        <dd>A machine that contributes compute. Workers authenticate through Tailscale or NetBird and advertise separate executors for containers, macOS guests or approved profiles.</dd>
+      </div>
+      <div>
+        <dt>Job</dt>
+        <dd>A command that runs to completion in a Linux container, a disposable macOS virtual machine or an approved native environment.</dd>
+      </div>
+      <div>
+        <dt>Service</dt>
+        <dd>A process that stays available. Keep T3 or Pi running beside its files, or launch an on-demand PostgreSQL dependency that stops once the last consumer finishes.</dd>
+      </div>
+      <div>
+        <dt>Volume</dt>
+        <dd>Files that survive between jobs on one node. Any job mounting that volume runs there, requests its own CPU and RAM, and holds exclusive shell access until it exits.</dd>
+      </div>
+    </dl>
+  </section>
+
   <section class="band split" id="verification" aria-labelledby="verification-title">
     <div class="band-intro">
-      <h2 id="verification-title">What if a worker<br>goes quiet?</h2>
-      <p>Hydra keeps its reservation. When the worker reconnects, it can report what happened to the same job. A delayed message from an earlier step can’t finish it by mistake.</p>
+      <h2 id="verification-title">How Hydra handles lost contact</h2>
+      <p>For jobs in its own queue, Hydra keeps the reservation. When the worker reconnects, it can report what happened to the same job. A delayed message from an earlier step can’t finish it by mistake.</p>
       <div class="doc-links">
         <a href="https://github.com/minusxai/hydra/blob/main/docs/verification.md">Release validation matrix</a>
         <a href="https://github.com/minusxai/hydra/tree/main/scheduler/proofs">Lean 4 proofs and axiom audit</a>
@@ -260,39 +313,6 @@
     </div>
   </section>
 
-  <section class="band split" id="install" aria-labelledby="install-title">
-    <div class="band-intro">
-      <h2 id="install-title">Start on one computer.</h2>
-      <p>Use trusted machines and trusted workloads. Enrolled operators can run commands, read logs and delete volumes. Keep the hub on your private network.</p>
-      <p>This example uses a Mac or Linux computer with Rust, Git, Tailscale signed in and a running Linux Docker engine. Add more machines later with the packaged client installer or enroll over NetBird.</p>
-      <div class="doc-links">
-        <a href="https://github.com/minusxai/hydra/blob/main/INSTALL.md">Add another device</a>
-        <a href="https://github.com/minusxai/hydra/blob/main/docs/network.md">Tailscale and NetBird setup</a>
-        <a href="https://github.com/minusxai/hydra/blob/main/SECURITY.md">Security model</a>
-      </div>
-    </div>
-    <ol class="steps">
-      <li>
-        <p>Build Hydra from source and start a hub in a private directory.</p>
-        <pre><code>git clone https://github.com/minusxai/hydra.git
-cd hydra
-cargo install --locked --path native
-mkdir -m 700 ~/hydra-local
-cd ~/hydra-local
-hydra setup hub
-hydra hub</code></pre>
-      </li>
-      <li>
-        <p>Open another terminal. Replace <code>HUB_IP</code> with the private address printed by setup.</p>
-        <pre><code>cd ~/hydra-local
-hydra setup join HUB_IP
-hydra worker</code></pre>
-      </li>
-      <li>
-        <p>Open the printed dashboard URL. Under <strong>Volumes</strong>, create a volume and choose <strong>Run job</strong>. Run <code>echo hello &gt; greeting</code>, then run <code>cat greeting</code> in a second job on the same volume to confirm persistence.</p>
-      </li>
-    </ol>
-  </section>
 </main>
 
 <footer class="site-footer">

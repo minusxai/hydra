@@ -425,7 +425,6 @@ pub(super) fn reconcile(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn a_container_still_being_created_is_no_failure() -> Result<()> {
@@ -434,8 +433,10 @@ mod tests {
         let prepared =
             json!({"network":"none","args":[],"mount":[],"runtime":[IMAGE,"sh"],"command":"true"});
         let create = |says: &str| {
-            std::fs::write(&engine, format!("#!/bin/sh\necho '{says}' >&2\nexit 1\n"))?;
-            std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o700))?;
+            crate::test_script::write_executable(
+                &engine,
+                &format!("#!/bin/sh\necho '{says}' >&2\nexit 1\n"),
+            )?;
             let cfg = json!({"docker":engine,"args":[]});
             create(&cfg, &json!({"ram":1,"limit":1}), "job", &prepared, &[])
         };
@@ -459,8 +460,10 @@ mod tests {
     fn only_the_process_limit_follows_the_request() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let engine = tmp.path().join("docker");
-        std::fs::write(&engine, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.log\"\n")?;
-        std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o700))?;
+        crate::test_script::write_executable(
+            &engine,
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.log\"\n",
+        )?;
         let cfg = json!({"docker":engine,"args":[]});
         let prepared =
             json!({"network":"none","args":[],"mount":[],"runtime":[IMAGE,"sh"],"command":"true"});
@@ -511,9 +514,9 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let root = tmp.path();
         let engine = root.join("docker");
-        fs::write(
+        crate::test_script::write_executable(
             &engine,
-            format!(
+            &format!(
                 r#"#!/bin/sh
 echo "$*" >> "{log}"
 case "$1 $2" in
@@ -527,7 +530,6 @@ esac
                 fail_chown = root.join("fail_chown").display(),
             ),
         )?;
-        fs::set_permissions(&engine, fs::Permissions::from_mode(0o700))?;
         let cfg = json!({"docker": engine, "args": []});
         let id = crate::util::new_id();
         let creating = json!({"id": id, "status": "creating"});
@@ -564,9 +566,9 @@ esac
         let engine = root.join("docker");
         let id = crate::util::new_id();
         let name = format!("hydra-w-{id}");
-        fs::write(
+        crate::test_script::write_executable(
             &engine,
-            format!(
+            &format!(
                 r#"#!/bin/sh
 echo "$*" >> "{log}"
 case "$1 $2" in
@@ -585,7 +587,6 @@ esac
                 race = root.join("race").display(),
             ),
         )?;
-        fs::set_permissions(&engine, fs::Permissions::from_mode(0o700))?;
         let cfg = json!({"docker": engine, "args": []});
         let deleting = json!({"id": id, "status": "deleting"});
 
@@ -627,9 +628,9 @@ esac
         let root = tmp.path();
         let engine = root.join("docker");
         let log_file = root.join("docker.log");
-        fs::write(
+        crate::test_script::write_executable(
             &engine,
-            format!(
+            &format!(
                 r#"#!/bin/sh
 printf '%s\n' "$*" >> "{log}"
 case "$1" in
@@ -643,7 +644,6 @@ esac
                 log = log_file.display(),
             ),
         )?;
-        fs::set_permissions(&engine, fs::Permissions::from_mode(0o700))?;
         let cfg = json!({"root": root, "node": "test", "docker": engine, "args": [], "inferenceOnly": true});
         let prepared =
             json!({"network":"none","args":[],"mount":[],"runtime":[IMAGE,"sh"],"command":"true"});
@@ -659,7 +659,7 @@ esac
         let create_empty = fs::read_to_string(&log_file)?;
         assert!(
             create_empty.contains("--log-driver=json-file"),
-            "{create_empty}"
+            "non-secret job create should enable json-file log driver"
         );
         fs::write(&log_file, "")?;
         create(
@@ -672,7 +672,7 @@ esac
         let create_secret = fs::read_to_string(&log_file)?;
         assert!(
             !create_secret.contains("--log-driver=json-file"),
-            "{create_secret}"
+            "secret job create should omit json-file log driver"
         );
 
         let mut runtime = Runtime::new(&cfg)?;

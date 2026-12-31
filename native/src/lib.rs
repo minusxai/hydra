@@ -22,6 +22,9 @@ pub(crate) mod proc;
 pub mod services;
 pub mod setup;
 pub mod tart_setup;
+#[cfg(all(test, unix))]
+#[path = "../tests/common/script.rs"]
+pub(crate) mod test_script;
 pub(crate) mod util;
 pub mod worker;
 pub mod workflow;

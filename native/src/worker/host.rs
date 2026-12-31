@@ -660,7 +660,6 @@ mod tests {
 #[cfg(all(test, unix))]
 #[test]
 fn repository_guest_handoff_and_recovery() -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
     // Set PATH only in the subprocess. Other tests may call real tools.
     if std::env::var_os("HYDRA_TEST_GUEST_DIR").is_none() {
         let tmp = tempfile::tempdir()?;
@@ -682,8 +681,7 @@ fn repository_guest_handoff_and_recovery() -> Result<()> {
     let root = PathBuf::from(std::env::var_os("HYDRA_TEST_GUEST_DIR").unwrap());
     let script = |name: &str, source: &str| -> Result<PathBuf> {
         let path = root.join(name);
-        fs::write(&path, format!("#!/bin/sh\nset -eu\n{source}"))?;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+        crate::test_script::write_executable(&path, &format!("#!/bin/sh\nset -eu\n{source}"))?;
         Ok(path)
     };
     let git = script(

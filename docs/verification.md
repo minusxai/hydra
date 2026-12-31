@@ -1,6 +1,12 @@
 # Release validation
 
-Use this matrix to distinguish tests that run on every change from checks that need hardware, disposable projects or authenticated peers. Short revisions identify pre-publication builds from private history. The public repository starts with a fresh snapshot. Check [current CI results](https://github.com/minusxai/hydra/actions) for the commit you plan to install.
+Use this matrix to distinguish tests that run on every change from checks that need hardware, disposable projects or authenticated peers. The original rehearsal below references pre-publication builds from private history. The public repository starts with a fresh snapshot. Check [current CI results](https://github.com/minusxai/hydra/actions) for the commit you plan to install.
+
+### Public release rehearsal
+
+On [`62a7e40`](https://github.com/minusxai/hydra/commit/62a7e4057981d58abbc457da046f01ea22cfe75e), [public CI](https://github.com/minusxai/hydra/actions/runs/52978553402) passed on Linux, macOS and Windows, including the Linux Docker suite and dashboard checks. [CodeQL](https://github.com/minusxai/hydra/actions/runs/52978553392) completed all four language scans. The [manual release rehearsal](https://github.com/minusxai/hydra/actions/runs/52978962391) built and packaged all five targets. It skipped publication.
+
+### Original rehearsal
 
 The hosted release rehearsal used the source tree from `859fcfd` with one extra push trigger restricted to a temporary private branch. All 11 checks, builds and packaging jobs passed. GitHub skipped publication. We removed the temporary branch and verified that main (`3dea9ca`) and tag references remained unchanged.
 
@@ -19,7 +25,7 @@ Native totals exclude opt-in checks and child test invocations. The Linux ARM64 
 
 The public snapshot extends the rehearsal with [proofs over sequences of reports](architecture.md#what-lean-checks-across-reports) and the network combinations below. A fresh extraction matched the Rust translation, Lean built the proofs and the axiom audit checked 3,929 declarations across nine modules. This count includes definitions and generated declarations. It is not a count of safety properties.
 
-On macOS ARM64, 283 native tests and 14 scheduler tests passed, excluding opt-in tests and child invocations. Chromium passed 19 dashboard tests, 74 homepage assertions and 350 interactive reference assertions. The reference generator resolves every scenario’s theorem to its source line and fails if a named theorem is missing.
+For the first public snapshot (`5a514af`) on macOS ARM64, 283 native tests and 14 scheduler tests passed, excluding opt-in tests and child invocations. Chromium passed 19 dashboard tests, 74 homepage assertions and 350 interactive reference assertions. The reference generator resolves every scenario’s theorem to its source line and fails if a named theorem is missing.
 
 ### Review regressions
 
