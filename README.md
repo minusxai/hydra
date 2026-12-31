@@ -2,7 +2,7 @@
 
 [Homepage](https://minusxai.github.io/hydra/) · [Install](INSTALL.md) · [Security](SECURITY.md) · [Contribute](CONTRIBUTING.md) · [Releases](docs/release.md)
 
-**Turn idle computers into GitHub Actions runners.** Run Linux jobs from a trusted private repository on hardware you already own. Each job gets a fresh Docker runner and uses zero GitHub-hosted minutes.
+**Turn idle computers into GitHub Actions runners.** Run jobs from a trusted private repository on hardware you already own using zero GitHub-hosted minutes. Jobs default to a fresh Linux Docker container on any host, with optional macOS Tart VMs on Apple Silicon and native Windows x64 runners.
 
 One Rust binary runs the hub and workers over Tailscale or NetBird. You choose how much CPU, RAM and disk each computer can share. You can also use the same machines for direct jobs, persistent volumes and services.
 
@@ -23,11 +23,11 @@ The overview shows free and total CPU, RAM, GPU memory and disk side by side. A 
 
 ## Run your first GitHub Actions job
 
-Use a **private GitHub repository you administer**. Only run code you trust, including code from pull requests. The runner can reach the internet.
+Use a **private GitHub repository you administer**. Only run code you trust, including code from pull requests. Every GitHub-assigned runner needs outbound internet access.
 
-Use macOS, Windows or Linux with Git, Rust, the GitHub CLI, a Linux Docker engine and Tailscale signed in (or [enroll with NetBird](docs/network.md)). On Windows use Docker Desktop in Linux container mode or [Docker in the default WSL distribution](INSTALL.md#linux-relay-and-windows-handling).
+Use macOS, Windows x64 or Linux with Git, a current stable Rust toolchain, a host C compiler (Xcode Command Line Tools on macOS, Visual Studio C++ Build Tools on Windows, `cc` on Linux — required to compile bundled SQLite), the GitHub CLI (`gh`), a Linux Docker engine and Tailscale signed in (or [enroll with NetBird](docs/network.md)). On macOS with the Tailscale app, put `tailscale` on `PATH` or pass `--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale` to `hydra setup`. On Windows x64, use Docker Desktop in Linux container mode or [Docker in the default WSL distribution](INSTALL.md#linux-relay-and-windows-handling). A hub alone does not need Docker, and machines using the [packaged client](INSTALL.md) do not need Git, Rust or a C compiler; however, `hydra setup join` and `hydra client install` always require a Linux Docker engine.
 
-**The host and the job can have different operating systems.** The Actions runner always runs Linux inside Docker. Keep jobs requiring Xcode or native Windows tools on an appropriate runner. For macOS builds, Hydra can also schedule [Tart guests](SYNTAX.md) directly on Apple Silicon.
+**One runner slot per worker, across three GitHub runner platforms.** By default (`--os linux`), any supported host (macOS, Windows x64 or Linux) runs each job in a fresh Linux Docker container matching the Docker engine’s architecture. On Apple Silicon macOS (`arm64`) with a [configured Tart base](INSTALL.md#optional-runtimes), `--os macos` runs each job in a fresh, internet-accessible `arm64` macOS Tart clone (Xcode is available only if provisioned in the base; holds the device exclusively while active). On Windows x64, `--os windows` runs natively **as the worker’s signed-in Windows user** from a freshly unpacked runner directory with Windows Job Object process cleanup only (**not a sandbox** — jobs share that user’s files and credentials; use a dedicated non-admin Windows account for trusted jobs only). At runtime, only `--os linux` uses Docker; `--os macos` and `--os windows` run outside Docker and keep working even if Docker is stopped after enrollment. These options apply to GitHub-assigned runners only and do not change Hydra’s own workflow parser. For offline macOS builds scheduled by Hydra itself, see [Tart guests](SYNTAX.md).
 
 ### Start a runner
 
@@ -45,7 +45,7 @@ hydra hub
 
 In PowerShell, replace `mkdir -m 700 ~/hydra-local` with `New-Item -ItemType Directory -Path "$HOME/hydra-local"`.
 
-In a second terminal, replace `HUB_IP` with that address and `OWNER/REPO` with your private repository. Keep `gh` on the worker’s PATH. Skip login if you’re already signed in to GitHub.com.
+In a second terminal, replace `HUB_IP` with that address and `OWNER/REPO` with your private repository. Run `gh auth login` as the worker’s OS user with **admin** access to that repository, and keep `gh` on the worker service’s `PATH` (not only in an interactive shell). Skip login if that user is already signed in to GitHub.com. On a [packaged client](INSTALL.md#optional-runtimes), run `setup runner` from `~/.hydra/client` with `./current/hydra` (or `%USERPROFILE%\.hydra\client` with `.\current\hydra.exe` in PowerShell).
 
 ```sh
 cd ~/hydra-local
@@ -55,7 +55,23 @@ hydra setup runner OWNER/REPO
 hydra worker
 ```
 
-Wait for **Idle** under **Settings → Actions → Runners** in GitHub. The worker needs outbound HTTPS to GitHub and the container registries. Keep port 8787 private. You don’t need a public webhook.
+`hydra setup runner OWNER/REPO [--os linux|macos|windows]` defaults to `--os linux`. The default hub device budget (`2 CPU, 2 GiB RAM, 4 GiB disk`) fits `--os linux` and `--os windows`.
+
+- **macOS (`--os macos`, Apple Silicon only):** Complete `hydra setup join HUB_IP` (or `client install`) first so `config-worker.json` exists. Run `hydra tart-setup` (or `~/.hydra/client/current/hydra tart-setup` on a packaged client), merge the printed `"tart"` block into `config-worker.json` (and restart the worker if already running), then update the device in the hub’s `config-hub.json` and restart `hydra hub`: either add `"guest": {"cpu": 2, "ram": 4}` (or larger, keeping device `cpu >= 1`, `ram >= 1`, `disk >= 4` — recommended so Docker’s RAM limit can stay below 4 GiB) or, if `"guest"` is unset, raise `ram` from `2` to at least `4` (keeping `cpu >= 2`, `disk >= 4`, and within Docker’s RAM for packaged installs). When `"guest"` is set, the hub checks `guest.cpu`/`guest.ram` instead of main `cpu`/`ram`. Then run from the worker directory:
+
+```sh
+# Apple Silicon Mac with "tart" merged into config-worker.json (2 CPU, 4 GiB RAM, 4 GiB disk)
+hydra setup runner OWNER/REPO --os macos
+```
+
+- **Windows (`--os windows`, Windows x64 only):** Use a dedicated non-admin Windows account (signed in interactively for the packaged login task) with `gh` authenticated and on the service `PATH`, then run from the worker directory:
+
+```sh
+# Windows x64 native as the worker's user — not a sandbox (1 CPU, 2 GiB RAM, 4 GiB disk)
+hydra setup runner OWNER/REPO --os windows
+```
+
+Wait for **Idle** under **Settings → Actions → Runners** in GitHub. The worker needs outbound HTTPS to GitHub (and container registries for Linux). Keep port 8787 private. You don’t need a public webhook.
 
 ### Test it
 
@@ -67,20 +83,50 @@ on: workflow_dispatch
 permissions: {}
 jobs:
   hello:
-    runs-on: [self-hosted, hydra]
+    runs-on: [self-hosted, hydra, linux]
     steps:
       - run: uname -sm
 ```
 
-Choose **Actions → Hello Hydra → Run workflow**. Open the job and check the runner name under **Set up job**. The log should show `Linux` and the CPU architecture. After the job finishes, Hydra replaces the runner.
+For macOS or Windows runners, **replace** the `hello` job above (do not keep the Linux job unless a Linux runner is also online, or it will stay queued):
 
-For an existing workflow, change only the jobs you want to run locally. Each machine offers one runner slot. To stop new enrollments, run `hydra setup runner off` from the worker directory. Let active work finish and check for leftover offline registrations in GitHub.
+```yaml
+# Apple Silicon macOS runner
+jobs:
+  hello:
+    runs-on: [self-hosted, hydra, macOS]
+    steps:
+      - run: sw_vers && uname -m
+```
+
+```yaml
+# Windows x64 runner
+jobs:
+  hello:
+    runs-on: [self-hosted, hydra, windows]
+    steps:
+      - shell: cmd
+        run: ver
+```
+
+The Windows example uses `cmd` because Windows PowerShell can block workflow scripts under its default execution policy. For PowerShell steps, use a shell and script policy approved for the worker account. Hydra leaves that policy unchanged.
+
+Choose **Actions → Hello Hydra → Run workflow**. Open the job and check the runner name under **Set up job**. After the job finishes, Hydra removes and replaces the runner.
+
+**Migrate old labels before mixing platforms.** Every Hydra runner registers `self-hosted`, `hydra` and its OS label (`linux`, `macOS` or `windows`). An unqualified `runs-on: [self-hosted, hydra]` matches **all** Hydra runners regardless of OS. Update existing workflows to `[self-hosted, hydra, linux]` (or `macOS` / `windows`) before enabling a second runner platform on the same repository.
+
+For an existing workflow, change only the jobs you want to run locally. Each worker offers one runner slot. To stop new enrollments, run `hydra setup runner off` from the worker directory. Let active work finish and check for leftover offline registrations in GitHub.
+
+| Platform | Command | Host and safety | Waiting reservation | GitHub `runs-on` |
+| --- | --- | --- | --- | --- |
+| Linux (default) | `hydra setup runner OWNER/REPO` (`--os linux`) | Any supported host (`macOS`, `Windows x64`, `Linux`) with Linux Docker. Fresh non-root Linux container matching Docker’s arch; no host mounts or Docker socket; outbound internet. | 1 CPU, 2 GiB RAM, 1 GiB disk (+ space for Docker images) | `[self-hosted, hydra, linux]` |
+| macOS | `hydra setup runner OWNER/REPO --os macos` | Apple Silicon (`arm64`) with a configured Tart base. Fresh internet-accessible `arm64` macOS Tart clone per job (holds device exclusively; no Docker needed at runtime; Xcode only if provisioned in the base). | 2 CPU, 4 GiB RAM, 4 GiB disk (`guest` if set, otherwise device budget) | `[self-hosted, hydra, macOS]` |
+| Windows | `hydra setup runner OWNER/REPO --os windows` | Windows x64. Runs natively as the worker’s signed-in user from a freshly unpacked directory with Job Object process cleanup only (**not a sandbox**; no Docker needed at runtime). Use a dedicated non-admin account for trusted jobs only. | 1 CPU, 2 GiB RAM, 4 GiB disk | `[self-hosted, hydra, windows]` |
 
 | What to expect | How it works |
 | --- | --- |
-| Capacity | A waiting runner reserves 1 CPU, 2 GiB RAM and 1 GiB of disk budget. Leave additional space for Docker images. |
-| Compatibility | Jobs use the Docker engine’s Linux architecture. Install the tools your job needs. The runner has no host mounts, Docker socket or privileged access. |
-| Queue | GitHub assigns jobs matching both labels. If all matching runners are busy, jobs wait. [Hosted overflow](docs/integrations.md) applies separately to work scheduled by Hydra. |
+| Compatibility | Linux jobs use the Docker engine’s architecture; macOS clones use Apple Silicon; Windows runs natively on x64. Install the tools your job needs (Xcode is present on macOS only if provisioned in the Tart base). |
+| Queue | GitHub assigns jobs matching all requested labels. If all matching runners are busy, jobs wait. [Hosted overflow](docs/integrations.md) applies separately to work scheduled by Hydra. |
 | Costs | Hydra is MIT licensed. You supply the hardware and power. GitHub may charge for [storage and hosted jobs](https://docs.github.com/en/billing/concepts/product-billing/github-actions). |
 
 ## Add a device or run a workflow
@@ -93,7 +139,7 @@ Dashboard submissions are manual. For automatic runs, a trusted private reposito
 
 ## Start on one computer
 
-These steps use Tailscale. For NetBird follow [private enrollment](docs/network.md). Install Tailscale and sign in. A device that runs Linux jobs needs a Linux Docker engine. Build from a checkout with a current stable Rust toolchain and Git, or use a trusted release binary. The optional GitHub integrations and Tart installer use the GitHub CLI.
+These steps use Tailscale. For NetBird follow [private enrollment](docs/network.md). Install Tailscale with its CLI on `PATH` (on macOS with the Tailscale app, add it to `PATH` or pass `--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale` to `hydra setup`) and sign in. A device that runs a worker needs a Linux Docker engine for enrollment and Linux jobs. Build from a checkout with a current stable Rust toolchain, a host C compiler and Git, or use a trusted release binary. The optional GitHub integrations and Tart installer use the GitHub CLI.
 
 From a checkout with Bash, build the executable for this machine and stage the available [client downloads](#build-for-a-mixed-fleet).
 
@@ -157,10 +203,10 @@ Only run trusted commands. Regular jobs run as a non-root Linux user with no net
 
 ## GitHub options
 
-On the worker sign in with `gh auth login`. Each option is independent except that webhook refresh requires watch.
+On the worker, sign in with `gh auth login` as the worker’s OS user and keep `gh` on the worker service’s `PATH`. Run the commands below from the worker directory containing `config-worker.json` (for a packaged client, `~/.hydra/client` with `./current/hydra` or `%USERPROFILE%\.hydra\client` with `.\current\hydra.exe` in PowerShell). Each option is independent except that webhook refresh requires watch.
 
 - **History.** Run `hydra setup watch OWNER/REPO` on one worker and restart it. This reads recent Actions metadata once per minute. Placement is inferred from workflow evidence and may be unknown. It never changes CI.
-- **Fast job dispatch.** Follow [the first runner walkthrough](#run-your-first-github-actions-job) for the full setup. For one private repository with trusted workflow authors, run `hydra setup runner OWNER/REPO` on a worker where the signed-in account administers that repository. Allow 1 CPU core, 2 GiB RAM and 1 GiB disk budget, plus host disk space for the runner image. Wait for the runner to listen. Use `runs-on: [self-hosted, hydra]` in selected compatible Linux workflow jobs. GitHub assigns jobs over the runner’s outbound connection. Each runner takes one job, then Hydra replaces it. **Runner uptime** includes time waiting for GitHub. An idle listener keeps its reservation and stays outside active job counts. Use the Actions run for test time and the CI verdict. GitHub controls the Actions queue. Runner startup, image downloads and busy slots can still add delay. This does not reroute unrelated workflows or provide automatic hosted fallback. Disable new enrollment with `hydra setup runner off` on that worker. Verify de-registration under Actions settings. Never attach untrusted code. These containers have network access and no host mounts or Docker socket.
+- **Fast job dispatch.** Follow [the first runner walkthrough](#run-your-first-github-actions-job) for the full setup. For one private repository with trusted workflow authors, run `hydra setup runner OWNER/REPO [--os linux|macos|windows]` from the worker directory where the signed-in `gh` account administers that repository (one slot per worker; `hydra setup join` / `client install` still require a Linux Docker engine, though only `--os linux` uses Docker at runtime). Default `--os linux` uses a fresh Linux Docker container on any supported host (1 CPU, 2 GiB RAM, 1 GiB disk budget, plus host disk for the runner image; no host mounts or Docker socket). `--os macos` requires Apple Silicon (`arm64`) with `"tart"` merged into `config-worker.json` before setup (run `tart-setup` first, and on the hub set `"guest":{"cpu":2,"ram":4}` or raise device `ram` to at least 4 GiB when `guest` is unset) and runs a fresh internet-accessible `arm64` macOS clone (2 CPU, 4 GiB RAM, 4 GiB disk budget; holds the device exclusively; Xcode only if provisioned in the base). `--os windows` requires Windows x64 and runs natively as the worker’s signed-in user in a freshly unpacked directory with Job Object process cleanup only (**not a sandbox**; use a dedicated non-admin Windows account for trusted jobs only; 1 CPU, 2 GiB RAM, 4 GiB disk budget). Wait for the runner to listen and target `runs-on: [self-hosted, hydra, linux]`, `macOS` or `windows` in GitHub workflows (migrate old unqualified `[self-hosted, hydra]` labels before mixing platforms because they match all Hydra runners; this is GitHub-only and does not change Hydra’s workflow parser). GitHub assigns jobs over the runner’s outbound connection. Each runner takes one job, then Hydra replaces it. **Runner uptime** includes time waiting for GitHub. An idle listener keeps its reservation and stays outside active job counts. Use the Actions run for test time and the CI verdict. GitHub controls the Actions queue. Runner startup, image or runner downloads and busy slots can still add delay. This does not reroute unrelated workflows or provide automatic hosted fallback. Disable new enrollment with `hydra setup runner off` from the worker directory. Verify de-registration under Actions settings. Never attach untrusted code; all Actions runners have outbound network access.
 - **Faster history updates.** Run `hydra setup webhook OWNER/REPO` alongside a watching worker. Follow the printed instructions to start Tailscale Funnel on a spare port. Only publish the loopback listener on port 9876. This needs Tailnet administrator consent, public certificate naming and repository hook permission. Confirm registration after verifying the Funnel hostname. A valid HMAC-signed workflow event triggers a metadata refresh. This listener uses the same local port as the [signed webhook relay](#receive-signed-webhooks). Run them on separate hosts if you need both. Ctrl+C removes the temporary webhook. Stop Funnel as well. If interrupted abruptly, remove the webhook from GitHub manually. Polling remains active.
 
 Keep configuration, the SQLite database, worker state, logs and credentials outside version control. Back up Docker volumes separately. To stop, let jobs finish first. For unattended use, run the same commands from the service directory under the enrolled user’s OS service manager. Keep the same Docker context and CLI access. See the [upgrade notes](MIGRATION.md) before installing a new release.
@@ -257,7 +303,7 @@ The private alias defaults to owner access. To let every current and future Tail
 The Rust hub and worker link the same `scheduler` crate. The hub collects device reports, dependency readiness, grants and service plans. It reserves the winning plan before considering the next job. Jobs using a volume stay pinned to its node and hosted runners remain an overflow option only where already permitted.
 
 - **Eligibility.** Check compatibility, execution architecture, free GPU memory, CPU, RAM and disk. Only job CPU can borrow idle CPU reserved by persistent services. A new heartbeat can reduce the borrower's CPU limit.
-- **Containers unavailable.** If a device's Docker engine stops answering, its container jobs, volume operations and Actions listener wait. The same happens if the default image `node:22.23.4-bookworm-slim` was removed. Pull it again on that device. Hydra keeps charging delivered container jobs until the worker can confirm their state. Other executors can use the remaining capacity. The device details show the problem and the worker looks again about every ten seconds.
+- **Containers unavailable.** If a device's Docker engine stops answering, its container jobs, volume operations and Linux Actions listener wait. The same happens if the default image `node:22.23.4-bookworm-slim` was removed. Pull it again on that device. Hydra keeps charging delivered container jobs until the worker can confirm their state. Other executors (including macOS and Windows Actions listeners) can use the remaining capacity. The device details show the problem and the worker looks again about every ten seconds.
 - **Selection.** With no history for a workload, prefer matching caches, then the most free CPU, then the least used device. After observing a workload, estimate completion time from successful runtime, time to hand off work, current CPU pressure, cache warmth and infrastructure failures. Application test failures and cancellations do not penalize a device. No busy device is held in reserve for a future slot.
 - **Exploration.** On roughly one in twenty decisions with history and alternatives, try a less sampled worker within 25% of the fastest estimate. The draw comes from the request identity. The bound applies to estimates, not actual completion times. Open a job's details for the decision and estimates.
 - **History.** Each completed local assignment contributes at most one observation. The scheduler looks up the indexed summary for each candidate, with 25% weight on a new measurement. There is no time or profile count cutoff. Hosted runs, jobs pinned to a volume and Actions listeners do not train the estimates.

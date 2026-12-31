@@ -28,6 +28,46 @@ fn service_node(b: &Value) -> Value {
     core
 }
 
+fn reported_runner_os(b: &Value) -> Option<crate::job::Os> {
+    match b.get("runnerOs") {
+        None | Some(Value::Null) => Some(crate::job::Os::Linux),
+        Some(value) => serde_json::from_value(value.clone()).ok(),
+    }
+}
+
+fn runner_host_supported(os: crate::job::Os, b: &Value) -> bool {
+    match os {
+        crate::job::Os::Linux => true,
+        crate::job::Os::Macos => {
+            b["os"] == "darwin"
+                && Arch::parse(s(&b["arch"])) == Some(Arch::Arm64)
+                && capabilities::guest_arm64_ready(b)
+        }
+        crate::job::Os::Windows => {
+            b["os"] == "win32" && Arch::parse(s(&b["arch"])) == Some(Arch::X64)
+        }
+    }
+}
+
+fn runner_engine_error(os: crate::job::Os, b: &Value) -> bool {
+    truth(&b["error"])
+        || (os == crate::job::Os::Linux && (truth(&b["linuxError"]) || truth(&b["engineDown"])))
+}
+
+fn runner_fits_budget(cfg: &Value, job: &Job) -> bool {
+    let load = job.load();
+    if job.macos() && truth(&cfg["guest"]) {
+        let guest = &cfg["guest"];
+        n(&cfg["cpu"]) >= 1.
+            && n(&cfg["ram"]) >= 1.
+            && load.cpu <= n(&guest["cpu"])
+            && load.ram <= n(&guest["ram"])
+            && load.disk <= n(&cfg["disk"])
+    } else {
+        load.cpu <= n(&cfg["cpu"]) && load.ram <= n(&cfg["ram"]) && load.disk <= n(&cfg["disk"])
+    }
+}
+
 fn listener(state: Option<RunnerState>) -> Listener {
     match state {
         Some(RunnerState::Idle) => Listener::Idle,
@@ -315,6 +355,15 @@ impl Fleet {
             b,
             "volumeVersion executionVersion linux linuxError engineDown storage os arch model hardware profiles runner error",
         );
+        if b["runner"].is_string() {
+            if let Some(os) = b
+                .get("runnerOs")
+                .filter(|v| !v.is_null())
+                .and_then(|v| serde_json::from_value::<crate::job::Os>(v.clone()).ok())
+            {
+                node["runnerOs"] = json!(os);
+            }
+        }
         node["repositoryIds"] = filter(&b["repositoryIds"]);
         if b["capabilities"].is_object() {
             node["capabilities"] = b["capabilities"].clone();
@@ -387,18 +436,58 @@ impl Fleet {
     }
 
     fn maybe_replenish_runner(&mut self, id: &str, b: &Value) {
-        let Some(runner) = b["runner"].as_str() else {
+        let requested = b.get("runner").and_then(Value::as_str).and_then(|slug| {
+            let os = reported_runner_os(b)?;
+            if !runner_host_supported(os, b) || runner_engine_error(os, b) {
+                return None;
+            }
+            let job = crate::integrations::listener_request(slug, os, id)?;
+            runner_fits_budget(&self.config[id], &job).then_some((slug, os, job))
+        });
+
+        // Retire any unissued listener that no longer matches the worker's
+        // current valid configuration so disabled or reconfigured slots never linger.
+        let at = now();
+        for j in self.jobs.iter_mut().filter(|j| {
+            j.placement.on_node(id)
+                && j.kind() == Kind::Runner
+                && j.state.ended.is_none()
+                && !j.state.delivered
+                && j.state.execution.is_none()
+        }) {
+            let matches = requested.as_ref().is_some_and(|(slug, os, _)| {
+                j.listener.runner.as_deref() == Some(*slug)
+                    && j.spec.constraints.os.unwrap_or(crate::job::Os::Linux) == *os
+            });
+            if !matches {
+                j.listener.runner_retired = true;
+                j.end(Status::Cancelled, at);
+            }
+        }
+
+        if entries(&self.data["pendingStops"][id]).next().is_some() {
+            return;
+        }
+        let Some((runner, os, job)) = requested else {
             return;
         };
-        let last = self
-            .jobs
-            .iter()
-            .find(|j| j.placement.device == id && j.listener.runner.as_deref() == Some(runner));
+
+        // Keep one slot total per device and never overlap across repo or OS changes.
+        let open = self.jobs.iter().find(|j| {
+            j.placement.on_node(id) && j.kind() == Kind::Runner && j.state.ended.is_none()
+        });
+        let last = open.or_else(|| {
+            self.jobs.iter().find(|j| {
+                j.placement.on_node(id)
+                    && j.kind() == Kind::Runner
+                    && j.listener.runner.as_deref() == Some(runner)
+                    && j.spec.constraints.os.unwrap_or(crate::job::Os::Linux) == os
+            })
+        });
         let prior_end = last.and_then(|j| j.state.ended);
-        let request = crate::integrations::listener_request(runner, id);
         if !scheduler::distributed::replenish_runner(scheduler::distributed::ReplenishInput {
-            valid_slug: request.is_some(),
-            engine_error: truth(&b["error"]) || truth(&b["linuxError"]),
+            valid_slug: true,
+            engine_error: false,
             has_prior: last.is_some(),
             prior_ended: prior_end.is_some(),
             prior_succeeded: last.is_some_and(|j| j.state.status == Status::Succeeded),
@@ -407,19 +496,7 @@ impl Fleet {
         }) {
             return;
         }
-        let Some(job) = request else {
-            return;
-        };
-        // An optional listener that exceeds the configured budget must never
-        // roll back the heartbeat or the results of unrelated assignments.
-        let budget = &self.config[id];
-        let load = job.load();
-        if load.cpu <= n(&budget["cpu"])
-            && load.ram <= n(&budget["ram"])
-            && load.disk <= n(&budget["disk"])
-        {
-            self.insert_job(job);
-        }
+        self.insert_job(job);
     }
 
     fn build_worker_offer(&mut self, id: &str, has_cache: bool) -> Value {

@@ -77,8 +77,9 @@ impl DockerExecutor {
             let marker = assignment.marker;
             if !marker
                 .symlink_metadata()
-                .is_ok_and(|m| m.is_file() && m.len() == ASSIGNED.len() as u64)
-                || !fs::read(&marker).is_ok_and(|contents| contents == ASSIGNED)
+                .is_ok_and(|m| m.is_file() && m.len() <= BUSY_RUNNER.len() as u64)
+                || !fs::read(&marker)
+                    .is_ok_and(|contents| contents == ASSIGNED || contents == BUSY_RUNNER)
             {
                 continue;
             }

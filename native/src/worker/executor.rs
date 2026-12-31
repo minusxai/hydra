@@ -69,7 +69,13 @@ pub(super) trait Executor {
     /// Admission check. Enforces backend boundaries (in particular, approved
     /// host execution rejects arbitrary shell, workflow step, and runner jobs).
     fn accepts(&self, job: &Value) -> bool {
-        Backend::route(Kind::of(job), job["os"] == "macos") == self.kind()
+        let kind = Kind::of(job);
+        // A GitHub-assigned command must never enter the general shell or profile executor.
+        if kind == Kind::Runner {
+            return self.kind() == Backend::Container
+                && (job["os"].is_null() || job["os"] == "linux");
+        }
+        Backend::route(kind, job["os"] == "macos") == self.kind()
     }
 
     /// Whether the backend can currently reconcile assignments and clean up.
@@ -142,7 +148,8 @@ fn terminal(run: &Value) -> bool {
 /// Route a hub job to its executor using the verified scheduler decision kernel.
 /// Never routes unapproved shell, workflow step, or runner jobs to the host.
 pub(super) fn route_job(job: &Value, run: &Value) -> Option<Backend> {
-    let target = Backend::route(Kind::of(job), job["os"] == "macos");
+    let os = serde_json::from_value(job["os"].clone()).ok();
+    let target = Backend::for_job(Kind::of(job), os);
     scheduler::worker::should_reconcile(target == Backend::ApprovedHost, terminal(run))
         .then_some(target)
 }
@@ -198,6 +205,7 @@ pub(super) struct Executors {
     docker: DockerExecutor,
     tart: TartExecutor,
     host: ApprovedHostExecutor,
+    listener: listener::Slot,
 }
 
 impl Executors {
@@ -206,6 +214,7 @@ impl Executors {
             docker: DockerExecutor::new(),
             tart: TartExecutor::new(),
             host: ApprovedHostExecutor::default(),
+            listener: listener::Slot::default(),
         }
     }
 
@@ -231,6 +240,7 @@ impl Executors {
         self.docker.collect(runs);
         self.tart.collect(runs);
         self.host.collect(runs);
+        self.listener.collect(runs);
     }
 
     // Consume observations before posting, even when the response is lost.
@@ -241,7 +251,7 @@ impl Executors {
             let live = match self.owner_of(id) {
                 Some(Backend::Guest) => runtime.tart_running(id),
                 Some(backend) => self.get(backend).available() && run["running"] == true,
-                None => false,
+                None => self.listener.owns(id) && run["running"] == true,
             };
             set_running(run, live && !terminal(run));
             set_running(&mut runs[id], false);
@@ -275,6 +285,7 @@ impl Executors {
         if let Err(error) = self.docker.recover_stopped(ctx.cfg, root, jobs) {
             eprintln!("Retrying stopped container cleanup: {error:#}");
         }
+        self.listener.sync(ctx.cfg, root, jobs, runs)?;
         let old: Vec<String> = runs
             .as_object()
             .into_iter()
@@ -283,6 +294,9 @@ impl Executors {
             .cloned()
             .collect();
         for id in old {
+            if self.listener.claimed(&id) {
+                continue;
+            }
             let assignment = Assignment::new(root, &id)?;
             let status = match self.owner_of(&id) {
                 Some(kind) => self.get_mut(kind).cleanup(ctx, &assignment),
@@ -316,14 +330,62 @@ impl Executors {
     ) -> Result<()> {
         for job in jobs {
             let assignment = Assignment::from_job(root, job)?;
+            if terminal(&runs[&assignment.id]) && !runs[&assignment.id]["runnerState"].is_null() {
+                continue;
+            }
             let Some(kind) = route_job(job, &runs[&assignment.id]) else {
                 continue;
             };
-            if !self.get(kind).available() {
+            if self.listener.claimed(&assignment.id) && !self.listener.owns(&assignment.id) {
+                // A previous worker left this ticket for serialized teardown.
+                continue;
+            }
+            let dedicated = Kind::of(job) == Kind::Runner && !self.docker.accepts(job);
+            if self.listener.owns(&assignment.id)
+                || (dedicated && self.owner_of(&assignment.id).is_none())
+            {
+                let run = &mut runs[&assignment.id];
+                if !terminal(run) {
+                    if run.is_null() {
+                        *run = json!({});
+                    }
+                    if self
+                        .listener
+                        .reconcile(ctx.cfg, job, &assignment.marker, run)
+                        .is_err()
+                    {
+                        run["log"] = json!("Waiting for verified runner ownership and cleanup");
+                        if !assignment.marker.try_exists().unwrap_or(true) {
+                            run["error"] = json!("Runner unavailable on this worker");
+                        }
+                    }
+                }
+                continue;
+            }
+            let owner = self.owner_of(&assignment.id).unwrap_or(kind);
+            let stop;
+            let job = if !self.get(owner).accepts(job) {
+                // Use only the local owner's cancellation path, never command
+                // fields supplied by a conflicting offer.
+                stop = match owner {
+                    Backend::Container => json!({"id":assignment.id,"status":"cancelling"}),
+                    Backend::Guest => {
+                        json!({"id":assignment.id,"os":"macos","status":"cancelling"})
+                    }
+                    Backend::ApprovedHost => {
+                        self.host.request_stop(&assignment.id);
+                        continue;
+                    }
+                };
+                &stop
+            } else {
+                job
+            };
+            if !self.get(owner).available() {
                 continue;
             }
             reconcile_with_latch(
-                self.get_mut(kind),
+                self.get_mut(owner),
                 ctx,
                 &assignment,
                 job,

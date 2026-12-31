@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hydra · Self-hosted GitHub Actions runners on your own machines</title>
-<meta name="description" content="Run GitHub Actions on macOS, Windows or Linux computers you already own. Each job gets a fresh Linux container and uses zero GitHub-hosted minutes.">
+<meta name="description" content="Run GitHub Actions on macOS, Windows or Linux computers you already own. Default to a fresh Linux container on any host, or opt into macOS Tart VMs and native Windows x64 runners.">
 <link rel="canonical" href="https://minusxai.github.io/hydra/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Hydra">
@@ -41,18 +41,19 @@
   </nav>
 </header>
 
-<main id="main">
+<main id="main" tabindex="-1">
   <section class="hero" aria-labelledby="hero-title">
     <div class="hero-copy">
       <h1 id="hero-title">Turn idle computers into GitHub Actions runners.</h1>
-      <p class="lead">Use your Mac, Windows PC or Linux machine to save GitHub-hosted minutes. Keep your workflows. Hydra runs each job in a fresh Linux container.</p>
+      <p class="lead">Save GitHub-hosted minutes with hardware you already own. Run Linux containers on any host, build in a fresh macOS VM on Apple Silicon, or run native Windows x64 jobs.</p>
       <div class="actions">
         <a class="primary" href="#install">Set up a runner</a>
         <a class="secondary" href="#workflow">See example YAML</a>
       </div>
       <ul class="facts" aria-label="Runner requirements">
         <li>Trusted private repos</li>
-        <li>1 CPU · 2 GiB per runner</li>
+        <li>Linux, macOS &amp; Windows runners</li>
+        <li>One slot per worker</li>
         <li>$0 for Hydra · MIT license</li>
       </ul>
     </div>
@@ -74,9 +75,9 @@
         <rect width="516" height="340" rx="12" fill="url(#dots)"/>
         <path class="cable" d="M83 188v-46q0-14 14-14h322q14 0 14 14v46M258 188V88"/>
         <path class="trace desktop" d="M258 88v100"/>
-        <rect x="95" y="16" width="326" height="72" rx="12" fill="#0f2347"/>
+        <rect x="64" y="16" width="388" height="72" rx="12" fill="#0f2347"/>
         <text x="258" y="43" fill="#a9c7fa" font-size="16" font-weight="600">GitHub Actions</text>
-        <text id="command" x="258" y="68" fill="#ffffff" font-size="16" font-weight="650">runs-on: [self-hosted, hydra]</text>
+        <text id="command" x="258" y="68" fill="#ffffff" font-size="14.5" font-weight="650">runs-on: [self-hosted, hydra, linux]</text>
         <g class="machine laptop" transform="translate(20 172)">
           <rect x="12" y="5" width="102" height="69" rx="7"/>
           <rect class="screen" x="19" y="12" width="88" height="55" rx="2"/>
@@ -110,15 +111,15 @@
           <text x="433" y="308">Busy</text>
         </g>
       </svg>
-      <figcaption aria-live="polite"><strong>GitHub assigns the job.</strong> The desktop runs the tests in a Linux container. Follow the logs and see the result in Actions.</figcaption>
+      <figcaption aria-live="polite"><strong>GitHub assigns the job.</strong> The desktop runs the tests in a fresh Linux container. Follow the logs and see the result in Actions.</figcaption>
     </figure>
   </section>
 
   <section class="band split" id="install" aria-labelledby="install-title">
     <div class="band-intro">
       <h2 id="install-title">Start with one machine and one private repo.</h2>
-      <p>Start on macOS, Windows or Linux with Git, Rust, the GitHub CLI, Tailscale and Docker running Linux containers. Choose a private repository you administer where you trust everyone who can run code.</p>
-      <p>Each runner reserves one CPU and 2 GiB of memory, even while waiting. Keep the machine online and allow outbound access to GitHub. No public webhook is required.</p>
+      <p>Use a Mac, Windows x64 PC or Linux machine with Git, Rust, a host C compiler, the GitHub CLI and a Linux Docker engine. Sign in to Tailscale with its CLI available. Choose a private repository you administer and trust.</p>
+      <p>Enrollment requires Linux Docker. At runtime only Linux runners use Docker (1 CPU, 2 GiB RAM, 1 GiB disk, plus image space); macOS Tart VMs and native Windows runners do not. Keep <code>gh</code> signed in as the worker’s user (with repo admin access) and on the worker service’s <code>PATH</code>. GitHub needs no public webhook.</p>
       <div class="doc-links">
         <a href="https://github.com/minusxai/hydra/blob/main/README.md#run-your-first-github-actions-job">Full runner guide</a>
         <a href="https://github.com/minusxai/hydra/blob/main/INSTALL.md">Add another machine</a>
@@ -128,7 +129,7 @@
     </div>
     <ol class="steps">
       <li>
-        <p>Build Hydra and start a private hub. Leave this terminal open. On Windows, use PowerShell and the directory commands below.</p>
+        <p>Build Hydra and start a private hub. Leave this terminal open. On macOS with the Tailscale app, put <code>tailscale</code> on <code>PATH</code> or pass <code>--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale</code> to <code>hydra setup</code>.</p>
         <pre><code>git clone https://github.com/minusxai/hydra.git
 cd hydra
 cargo install --locked --path native
@@ -138,18 +139,28 @@ hydra setup hub
 hydra hub</code></pre>
         <details>
           <summary>Windows PowerShell</summary>
-          <p>Use Docker Desktop in Linux container mode or Docker in your default WSL distribution. Replace the <code>mkdir</code> and <code>cd ~/hydra-local</code> lines above with these commands.</p>
+          <p>Use Windows x64 with Visual Studio C++ Build Tools (for source builds) and Docker Desktop in Linux container mode or Docker in your default WSL distribution. Replace the <code>mkdir</code> and <code>cd ~/hydra-local</code> lines above with these commands.</p>
           <pre><code>New-Item -ItemType Directory -Path "$HOME/hydra-local"
 Set-Location "$HOME/hydra-local"</code></pre>
         </details>
       </li>
       <li>
-        <p>In another terminal, use the printed hub address and your private repository name. Sign in to GitHub if needed.</p>
+        <p>In another terminal, use the printed hub address and your private repository name. Sign in to GitHub as the worker’s user with repo admin access, and keep <code>gh</code> on the worker service’s <code>PATH</code>.</p>
         <pre><code>cd ~/hydra-local
 gh auth login
 hydra setup join HUB_IP
 hydra setup runner OWNER/REPO
 hydra worker</code></pre>
+        <details>
+          <summary>Optional macOS or Windows runners (and packaged clients)</summary>
+          <p>Each worker offers one slot. <strong>macOS (Apple Silicon):</strong> after <code>setup join</code> (or <code>client install</code>), run <code>tart-setup</code>, merge the printed <code>tart</code> block into <code>config-worker.json</code> (restart the worker if already running), and on the hub set <code>"guest":{"cpu":2,"ram":4}</code> — or raise device <code>ram</code> to 4 GiB if <code>guest</code> is unset — in <code>config-hub.json</code> and restart the hub before enabling the runner:</p>
+          <pre><code>hydra tart-setup
+# Merge "tart" into config-worker.json, update config-hub.json and restart the hub, then:
+hydra setup runner OWNER/REPO --os macos</code></pre>
+          <p><strong>Windows x64:</strong> runs natively as the worker’s signed-in Windows user — not a sandbox. Use a dedicated non-admin Windows account for trusted jobs only:</p>
+          <pre><code>hydra setup runner OWNER/REPO --os windows</code></pre>
+          <p>On a <a href="https://github.com/minusxai/hydra/blob/main/INSTALL.md#optional-runtimes">packaged client</a>, run these from <code>~/.hydra/client</code> using <code>./current/hydra</code> (or <code>%USERPROFILE%\.hydra\client</code> using <code>.\current\hydra.exe</code> in PowerShell).</p>
+        </details>
       </li>
       <li>
         <p>Wait for the runner to appear as <strong>Idle</strong> under <strong>Settings → Actions → Runners</strong> in your repository.</p>
@@ -157,22 +168,90 @@ hydra worker</code></pre>
     </ol>
   </section>
 
-  <section class="band split" id="workflow" aria-labelledby="workflow-title">
-    <div class="band-intro">
-      <h2 id="workflow-title">Try it in one workflow.</h2>
-      <p>Save this example as <code>.github/workflows/hello.yml</code> on your private repo’s default branch. Choose <strong>Actions → Hello Hydra → Run workflow</strong>. Look for <code>Linux</code> and the CPU architecture in the job log.</p>
-      <p>For an existing job, change its <code>runs-on</code> line. Check that the job installs the tools it needs. The image differs from <code>ubuntu-latest</code>. The job sees Linux even on a Mac or Windows PC. Jobs that need Xcode or native Windows tools require a different runner.</p>
-    </div>
-    <div class="steps">
-      <pre><code>name: Hello Hydra
+  <section class="band" id="workflow" aria-labelledby="workflow-title">
+    <div class="split">
+      <div class="band-intro">
+        <h2 id="workflow-title">Pick the runner OS in your workflow.</h2>
+        <p>Save this example as <code>.github/workflows/hello.yml</code> on your private repo’s default branch and choose <strong>Actions → Hello Hydra → Run workflow</strong>. Target <code>[self-hosted, hydra, linux]</code>, <code>[self-hosted, hydra, macOS]</code> or <code>[self-hosted, hydra, windows]</code> to match the runner you enabled.</p>
+        <p class="notice"><strong>Migrate before mixing platforms.</strong> GitHub can send <code>[self-hosted, hydra]</code> jobs to any Hydra runner. Add <code>linux</code> to existing Linux jobs before enabling another OS.</p>
+        <p>A ten-minute job on your hardware uses zero GitHub-hosted minutes. You still pay for power. <a href="https://docs.github.com/en/billing/concepts/product-billing/github-actions">GitHub storage and hosted jobs</a> can still incur charges.</p>
+      </div>
+      <div class="steps">
+        <div class="choices" role="group" aria-label="Choose workflow runner OS">
+          <button type="button" aria-pressed="true" data-workflow-os="linux">Linux</button>
+          <button type="button" aria-pressed="false" data-workflow-os="macos">macOS</button>
+          <button type="button" aria-pressed="false" data-workflow-os="windows">Windows</button>
+        </div>
+        <pre data-workflow-panel="linux"><code>name: Hello Hydra
 on: workflow_dispatch
 permissions: {}
 jobs:
   hello:
-    <mark>runs-on: [self-hosted, hydra]</mark>
+    <mark>runs-on: [self-hosted, hydra, linux]</mark>
     steps:
       - run: uname -sm</code></pre>
-      <p>A ten-minute job on your computer uses zero GitHub-hosted runner minutes. You still pay for your hardware and power. <a href="https://docs.github.com/en/billing/concepts/product-billing/github-actions">GitHub storage and hosted jobs</a> can incur charges.</p>
+        <pre data-workflow-panel="macos" hidden><code>name: Hello Hydra
+on: workflow_dispatch
+permissions: {}
+jobs:
+  hello:
+    <mark>runs-on: [self-hosted, hydra, macOS]</mark>
+    steps:
+      - run: sw_vers &amp;&amp; uname -m</code></pre>
+        <pre data-workflow-panel="windows" hidden><code>name: Hello Hydra
+on: workflow_dispatch
+permissions: {}
+jobs:
+  hello:
+    <mark>runs-on: [self-hosted, hydra, windows]</mark>
+    steps:
+      - shell: cmd
+        run: ver</code></pre>
+        <p>Choose an OS with an online runner. The Windows example uses <code>cmd</code> so it also works where PowerShell scripts are restricted.</p>
+      </div>
+    </div>
+
+    <div class="platform-wrap">
+      <table class="platform-table">
+        <caption>GitHub-assigned runner platforms, safety boundaries and budgets</caption>
+        <thead>
+          <tr>
+            <th scope="col">Platform</th>
+            <th scope="col">Host &amp; isolation</th>
+            <th scope="col">Waiting budget</th>
+            <th scope="col">GitHub <code>runs-on</code></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">
+              Linux (default)
+              <span class="row-sub"><code>--os linux</code></span>
+            </th>
+            <td data-label="Host &amp; isolation">Any macOS, Windows x64 or Linux host with Linux Docker. Fresh non-root Linux container (matching Docker’s arch); no host mounts or Docker socket; outbound internet.</td>
+            <td data-label="Waiting budget">1 CPU · 2 GiB RAM · 1 GiB disk</td>
+            <td data-label="GitHub runs-on"><code>[self-hosted, hydra, linux]</code></td>
+          </tr>
+          <tr>
+            <th scope="row">
+              macOS
+              <span class="row-sub"><code>--os macos</code></span>
+            </th>
+            <td data-label="Host &amp; isolation">Apple Silicon (<code>arm64</code>) host with a configured Tart base. Fresh internet-accessible <code>arm64</code> macOS Tart clone per job; holds the device exclusively; Xcode only if in base; no Docker needed at runtime.</td>
+            <td data-label="Waiting budget">2 CPU · 4 GiB RAM · 4 GiB disk (<code>guest</code> or device)</td>
+            <td data-label="GitHub runs-on"><code>[self-hosted, hydra, macOS]</code></td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Windows
+              <span class="row-sub"><code>--os windows</code></span>
+            </th>
+            <td data-label="Host &amp; isolation">Windows x64 host. Runs natively as the worker’s signed-in Windows user with Job Object process cleanup only — <strong>not a sandbox</strong> (no Docker needed at runtime). Use a dedicated non-admin Windows account for trusted jobs only.</td>
+            <td data-label="Waiting budget">1 CPU · 2 GiB RAM · 4 GiB disk</td>
+            <td data-label="GitHub runs-on"><code>[self-hosted, hydra, windows]</code></td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </section>
 
@@ -244,11 +323,11 @@ jobs:
           <tr>
             <th scope="row">
               Actions watch and self-hosted runner
-              <span class="row-sub"><code>[self-hosted, hydra]</code></span>
+              <span class="row-sub"><code>[self-hosted, hydra, linux|macOS|windows]</code></span>
             </th>
             <td>
               <span class="status supported">Supported</span>
-              <span class="cell-note">Read-only history watch never schedules jobs. Optional single-use runner slot lets GitHub assign jobs directly.</span>
+              <span class="cell-note">Read-only history watch never schedules jobs. Optional single-use runner slot (Linux Docker default, Apple Silicon Tart VM or native Windows x64) lets GitHub assign jobs directly.</span>
             </td>
             <td>
               <span class="status unsupported">Not built in</span>

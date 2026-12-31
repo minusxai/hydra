@@ -34,7 +34,7 @@ pub(crate) fn restore_providers(fleet: &mut crate::fleet::Fleet) {
     }
 }
 
-pub(crate) fn listener_request(runner: &str, device: &str) -> Option<Job> {
+pub(crate) fn listener_request(runner: &str, os: crate::job::Os, device: &str) -> Option<Job> {
     if !crate::github::valid_repository_name(runner) {
         return None;
     }
@@ -43,8 +43,23 @@ pub(crate) fn listener_request(runner: &str, device: &str) -> Option<Job> {
     job.listener.runner = Some(runner.to_owned());
     job.spec.name = Some(format!("GitHub runner · {runner}"));
     job.spec.command = Some("Single-use Actions runner".into());
-    job.spec.budget.cpu = Some(1.);
-    job.spec.budget.ram = Some(2.);
+    job.spec.constraints.os = Some(os);
+    match os {
+        crate::job::Os::Linux => {
+            job.spec.budget.cpu = Some(1.);
+            job.spec.budget.ram = Some(2.);
+        }
+        crate::job::Os::Macos => {
+            job.spec.budget.cpu = Some(2.);
+            job.spec.budget.ram = Some(4.);
+            job.spec.budget.disk = Some(4.);
+        }
+        crate::job::Os::Windows => {
+            job.spec.budget.cpu = Some(1.);
+            job.spec.budget.ram = Some(2.);
+            job.spec.budget.disk = Some(4.);
+        }
+    }
     Some(job)
 }
 

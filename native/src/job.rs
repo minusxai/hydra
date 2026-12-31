@@ -173,6 +173,8 @@ pub enum Os {
     Linux,
     /// macOS execution environment.
     Macos,
+    /// Native Windows execution environment.
+    Windows,
 }
 
 /// What a single-use listener last said about itself.
@@ -602,7 +604,7 @@ impl Job {
         self.spec.constraints.os == Some(Os::Macos)
     }
     pub(crate) fn backend(&self) -> Backend {
-        Backend::route(self.kind(), self.macos())
+        Backend::for_job(self.kind(), self.spec.constraints.os)
     }
     pub fn needs_containers(&self) -> bool {
         self.backend() == Backend::Container
@@ -710,6 +712,27 @@ mod tests {
             ),
             (json!({"profile":"a".repeat(64)}), Kind::Profile, false),
             (json!({"runner":"org/repo"}), Kind::Runner, true),
+            (
+                json!({"runner":"org/repo","os":"linux"}),
+                Kind::Runner,
+                true,
+            ),
+            (
+                json!({"runner":"org/repo","os":"macos"}),
+                Kind::Runner,
+                false,
+            ),
+            (
+                json!({"runner":"org/repo","os":"windows"}),
+                Kind::Runner,
+                false,
+            ),
+            (json!({"command":"true","os":"windows"}), Kind::Shell, true),
+            (
+                json!({"workflow":"w","sourceId":7,"os":"windows"}),
+                Kind::Step,
+                true,
+            ),
         ] {
             assert_eq!(Kind::of(&job), kind);
             job["id"] = json!("j");
@@ -718,6 +741,42 @@ mod tests {
             assert_eq!(typed.kind(), kind);
             assert_eq!(typed.needs_containers(), containers, "{typed:?}");
         }
+    }
+
+    #[test]
+    fn backend_for_job_keeps_windows_host_routing_strictly_runner_only() {
+        assert_eq!(Backend::for_job(Kind::Runner, None), Backend::Container);
+        assert_eq!(
+            Backend::for_job(Kind::Runner, Some(Os::Linux)),
+            Backend::Container
+        );
+        assert_eq!(
+            Backend::for_job(Kind::Runner, Some(Os::Macos)),
+            Backend::Guest
+        );
+        assert_eq!(
+            Backend::for_job(Kind::Runner, Some(Os::Windows)),
+            Backend::ApprovedHost
+        );
+        for kind in [Kind::Shell, Kind::Step] {
+            assert_eq!(Backend::for_job(kind, None), Backend::Container);
+            assert_eq!(Backend::for_job(kind, Some(Os::Linux)), Backend::Container);
+            assert_eq!(Backend::for_job(kind, Some(Os::Macos)), Backend::Guest);
+            assert_eq!(
+                Backend::for_job(kind, Some(Os::Windows)),
+                Backend::Container
+            );
+        }
+        for kind in [Kind::Profile, Kind::Lane, Kind::Guest] {
+            for os in [None, Some(Os::Linux), Some(Os::Macos), Some(Os::Windows)] {
+                assert_eq!(Backend::for_job(kind, os), Backend::ApprovedHost);
+            }
+        }
+        let wire: Os = serde_json::from_value(json!("windows")).unwrap();
+        assert_eq!(wire, Os::Windows);
+        assert_eq!(json!(wire), json!("windows"));
+        assert!(serde_json::from_value::<Os>(json!("Windows")).is_err());
+        assert!(serde_json::from_value::<Os>(json!("win32")).is_err());
     }
 
     #[test]
