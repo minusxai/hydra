@@ -8,23 +8,20 @@ window.addEventListener("load", () => {
   const byId = id => document.getElementById(id)
   try {
     if (document.querySelector('.diagram')) {
-      const scenarios = {
-        mac: { node: 'mac', command: 'swift build', requirement: 'macOS, Tart guest', decision: 'Mac picked.' },
-        files: { node: 'laptop', command: 'cat greeting', requirement: 'Volume, 1 core', decision: 'Laptop picked.' },
-        linux: { node: 'desktop', command: 'npm test', requirement: 'Linux, 2 cores', decision: 'Desktop picked.' },
-      }
-      for (const [job, expected] of Object.entries(scenarios)) {
-        const button = document.querySelector('[data-job="' + job + '"]')
+      for (const [stage, expected] of Object.entries({
+        queue: 'Waiting', run: 'Running tests', replace: 'Fresh runner',
+      })) {
+        const button = document.querySelector('[data-stage="' + stage + '"]')
         button.click()
-        check(button.getAttribute('aria-pressed') === 'true', job + ' pressed')
-        for (const other of document.querySelectorAll('[data-job]')) {
-          if (other !== button) check(other.getAttribute('aria-pressed') === 'false', job + ' unpressed sibling')
-        }
-        check(document.querySelector('.diagram').dataset.active === expected.node, expected.node)
-        check(byId('command').textContent === expected.command, job + ' command')
-        check(byId('requirement').textContent === expected.requirement, job + ' requirement')
-        check(document.querySelector('.schematic figcaption').textContent.includes(expected.decision), job + ' decision')
+        check(button.getAttribute('aria-pressed') === 'true', stage + ' pressed')
+        check(document.querySelectorAll('[data-stage][aria-pressed=true]').length === 1, 'One selected stage')
+        check(document.querySelector('.diagram').dataset.active === stage, stage + ' diagram')
+        check(byId('runner-state').textContent === expected, stage + ' runner state')
+        check(document.querySelector('.schematic figcaption strong').textContent, 'Missing stage explanation')
       }
+      check(byId('command').textContent === 'runs-on: [self-hosted, hydra]', 'Runner labels')
+      check(byId('workflow').querySelector('mark').textContent === byId('command').textContent, 'Inconsistent YAML')
+      check(byId('install').textContent.includes('hydra setup runner OWNER/REPO'), 'Missing setup command')
       for (const a of document.querySelectorAll('a[href^="#"]')) {
         if (a.hash) check(byId(a.hash.slice(1)), a.hash)
       }

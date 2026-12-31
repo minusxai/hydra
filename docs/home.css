@@ -320,9 +320,9 @@ pre code {
 
 .req-pill {
   font: 600 0.8rem/1.2 var(--mono);
-  color: var(--muted);
-  background: var(--paper);
-  border: 1px solid var(--rule);
+  color: var(--verified);
+  background: var(--verified-bg);
+  border: 1px solid var(--verified-bg);
   border-radius: 0.45rem;
   padding: 0.35rem 0.6rem;
 }
@@ -378,12 +378,15 @@ pre code {
   stroke: none;
 }
 
-[data-active="desktop"] .desktop,
-[data-active="laptop"] .laptop,
-[data-active="mac"] .mac {
+[data-active="run"] .desktop {
   --panel: #1248c9;
   --symbol: #ffffff;
   opacity: 1;
+}
+
+[data-active="replace"] .machine.desktop {
+  --panel: var(--verified);
+  --symbol: white;
 }
 
 .machine .screen {
@@ -400,9 +403,7 @@ pre code {
     transition: stroke-dashoffset 0.42s ease;
     stroke-dashoffset: var(--offset, 375);
   }
-  [data-active="desktop"] .desktop,
-  [data-active="laptop"] .laptop,
-  [data-active="mac"] .mac {
+  [data-active="run"] .desktop {
     --offset: 0;
   }
 }
@@ -624,6 +625,20 @@ pre code {
 .steps {
   margin: 0;
   padding-left: 1.45rem;
+}
+
+div.steps {
+  padding: 0;
+}
+
+.steps pre + p {
+  margin-top: 1rem;
+}
+
+mark {
+  color: #9df3d5;
+  background: transparent;
+  font-weight: 700;
 }
 
 .steps li {
