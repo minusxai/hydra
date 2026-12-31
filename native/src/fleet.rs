@@ -73,12 +73,15 @@ fn remove(v: &mut Value, keys: &str) {
         }
     }
 }
+fn exclusive_job(j: &Job) -> bool {
+    j.macos() || j.kind().owns_device()
+}
 fn blocks(j: &Job, allow_idle: bool) -> bool {
     scheduler::blocks_reservation(scheduler::ReservationBlockInput {
         active: j.active(),
         runner: j.kind() == Kind::Runner,
         idle: j.listener.runner_state == Some(RunnerState::Idle),
-        allow_idle,
+        allow_idle: allow_idle && !exclusive_job(j),
         cancelling: j.state.status == Status::Cancelling,
     })
 }
@@ -297,7 +300,7 @@ impl Fleet {
             .iter()
             .filter(|j| j.placement.on_node(id) && j.active())
         {
-            exclusive |= j.macos() || j.kind().owns_device();
+            exclusive |= exclusive_job(j);
             let need = j.load();
             disk -= need.disk;
             if j.macos() && truth(&d["guest"]) {
@@ -370,7 +373,7 @@ impl Fleet {
             ["free", "ramFree", "diskFree"]
                 .iter()
                 .all(|k| n(&d[*k]) >= 1.),
-            self.busy(s(&d["id"]), allow_idle),
+            truth(&d["exclusive"]) || self.busy(s(&d["id"]), allow_idle),
         )
     }
     fn reserve(&mut self, d: &Value, profile: ProfileId, name: Option<&str>) -> Result<Value> {

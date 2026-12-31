@@ -169,7 +169,7 @@
     <p>Check for an online device above, then run the sample workflow from the dashboard. If the device stays offline, check its status locally.</p>
     <code id="statusCmd">Waiting for the hub’s private address…</code>
   </details>
-  <p>The optional GitHub commands below run from the worker directory containing config-worker.json — no source checkout is required. For a packaged client, run them from ~/.hydra/client with ./current/hydra (or %USERPROFILE%\.hydra\client with .\current\hydra.exe in PowerShell). Sign in to gh as the worker’s OS user and keep gh on the worker service’s PATH. These options are independent of Hydra’s workflow scheduler.</p>
+  <p>The optional GitHub commands below run from the worker directory containing config-worker.json — no source checkout is required. For a packaged client, run them from ~/.hydra/client with ./current/hydra (or $HOME\.hydra\client with .\current\hydra.exe in PowerShell). Sign in to gh as the worker’s OS user and keep gh on the worker service’s PATH. These options are independent of Hydra’s workflow scheduler.</p>
   <details>
     <summary>4. Watch GitHub Actions <small>Optional</small></summary>
     <p>On one worker, install the GitHub CLI and sign in as the worker’s user with access to the repository. Run the setup command from the worker directory (using ./current/hydra or .\current\hydra.exe on a packaged client), replace OWNER/REPO and restart the worker afterward.</p>

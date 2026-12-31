@@ -128,8 +128,12 @@ fn runner_name(id: &str) -> String {
     format!("hydra-{}", &id[..12])
 }
 
-fn start_listener(cfg: &Value, j: &Value, name: &str, services: &Services) -> Result<()> {
-    let (bridge, owner) = services.runner_bridge(j)?;
+fn start_listener(
+    cfg: &Value,
+    name: &str,
+    (bridge, owner): (String, String),
+    cancelled: impl Fn() -> bool,
+) -> Result<()> {
     docker(
         cfg,
         &[
@@ -148,7 +152,7 @@ fn start_listener(cfg: &Value, j: &Value, name: &str, services: &Services) -> Re
             "--network",
             &bridge,
             "--label",
-            owner,
+            &owner,
             "--entrypoint",
             "/bin/bash",
             RUNNER_IMAGE,
@@ -156,7 +160,9 @@ fn start_listener(cfg: &Value, j: &Value, name: &str, services: &Services) -> Re
             r#"for i in {1..120}; do if test -f /tmp/enrolled; then export ACTIONS_RUNNER_INPUT_JITCONFIG="$(cat /tmp/enrolled)"; rm /tmp/enrolled; exec ./run.sh; fi; sleep 1; done; exit 1"#,
         ],
     )?;
+    ensure!(!cancelled(), "Runner cancelled");
     docker(cfg, &["start", name])?;
+    ensure!(!cancelled(), "Runner cancelled");
     // Check egress from the listener itself before requesting a JIT credential.
     // The public broker root answers 404. Only DNS, TLS and HTTP must succeed.
     docker(
@@ -180,6 +186,20 @@ fn registration_request(target: &Target, name: &str) -> Value {
     json!({"name":name, "runner_group_id":1, "labels":["self-hosted","hydra",target.label()]})
 }
 
+fn receipt_path(root: &Path, ticket: &str) -> PathBuf {
+    root.join(format!("hydra-{ticket}.registration"))
+}
+
+// Publish a complete identity or nothing. Never persist the JIT credential or
+// replace a receipt whose runner may still need to be removed.
+fn record_registration(root: &Path, ticket: &str, repo: &str, id: u64) -> Result<()> {
+    let mut file = tempfile::NamedTempFile::new_in(root)?;
+    serde_json::to_writer(&mut file, &json!({"repo":repo,"id":id}))?;
+    file.as_file().sync_all()?;
+    file.persist_noclobber(receipt_path(root, ticket))?;
+    Ok(())
+}
+
 fn jit(root: &Path, target: &Target, ticket: &str) -> Result<String> {
     let name = runner_name(ticket);
     crate::github::check_runner_target(&target.repo, target.enabled(root)?)?;
@@ -199,12 +219,7 @@ fn jit(root: &Path, target: &Target, ticket: &str) -> Result<String> {
         response["runner"]["name"] == name && !config.is_empty() && !config.contains(['\r', '\n']),
         "Invalid registration"
     );
-    // Save only the GitHub identity, never the single-use credential. A failed
-    // launch or retired listener may otherwise leave an offline registration.
-    let receipt = root.join(format!("hydra-{ticket}.registration"));
-    let mut file = fs::File::create_new(receipt)?;
-    serde_json::to_writer(&mut file, &json!({"repo":target.repo,"id":id}))?;
-    file.sync_all()?;
+    record_registration(root, ticket, &target.repo, id)?;
     ensure!(target.enabled(root)?, "Runner disabled during enrollment");
     Ok(config.to_owned())
 }
@@ -284,7 +299,7 @@ fn registration_stopped(root: &Path, id: &str, absent: impl FnOnce(&str) -> bool
 /// alone never authorizes deletion of a registration.
 pub(super) fn deregister(root: &Path, id: &str) -> Result<()> {
     let name = runner_name(id);
-    let path = root.join(format!("hydra-{id}.registration"));
+    let path = receipt_path(root, id);
     let raw = match fs::read(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         result => result?,
@@ -317,13 +332,34 @@ pub(super) fn deregister(root: &Path, id: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn enroll(cfg: &Value, j: &Value, name: &str, services: &Services) -> Result<()> {
+// The executor owns the join handle until enrollment has stopped writing to
+// Docker. Cancellation may race a GitHub response, so Session::jit always
+// persists its receipt before deciding whether to deliver the credential.
+pub(super) fn enroll(
+    cfg: &Value,
+    j: &Value,
+    name: &str,
+    services: &Services,
+) -> Result<(Session, thread::JoinHandle<Result<()>>)> {
     let target = Target::requested(j)?;
     ensure!(target.os == Os::Linux, "Expected a Docker runner");
     let root = Path::new(s(&cfg["root"]));
     ensure!(target.enabled(root)?, "Runner disabled");
-    start_listener(cfg, j, name, services)?;
-    let config = jit(root, &target, s(&j["id"]))?;
+    let session = Session::new(root, s(&j["id"]), target);
+    let task = session.clone();
+    let bridge = services.runner_bridge(j);
+    let cfg = cfg.clone();
+    let name = name.to_owned();
+    let worker = thread::Builder::new().spawn(move || {
+        ensure!(!task.cancelled(), "Runner cancelled");
+        start_listener(&cfg, &name, bridge()?, || task.cancelled())?;
+        let config = task.jit()?;
+        deliver(&cfg, &name, &config)
+    })?;
+    Ok((session, worker))
+}
+
+fn deliver(cfg: &Value, name: &str, config: &str) -> Result<()> {
     checked(command(
         engine(cfg)?.args([
             "exec",
@@ -522,12 +558,14 @@ pub(super) fn check_retirement(
     }
     let present = observe(cfg, name, marker, r);
     if phase == 2 && present && r["runnerState"] != "busy" {
-        let disabled = r["runnerState"] == "idle"
-            && Target::requested(j)
-                .and_then(|t| t.enabled(Path::new(s(&cfg["root"]))))
-                .is_ok_and(|enabled| !enabled);
+        let disabled = Target::requested(j)
+            .and_then(|t| t.enabled(Path::new(s(&cfg["root"]))))
+            .is_ok_and(|enabled| !enabled);
         if disabled {
-            return (true, false);
+            // A listener can be stuck connecting before it ever reports idle.
+            // Re-read both logs and processes to catch a concurrent claim.
+            let unclaimed = observe(cfg, name, marker, r) && r["runnerState"] != "busy";
+            return (unclaimed, false);
         }
         let stale = listener_health(
             r,
@@ -576,6 +614,51 @@ mod tests {
         let mut restored = json!({});
         observe(&cfg, "test", &marker, &mut restored);
         assert_eq!(restored["runnerState"], "busy");
+    }
+
+    #[test]
+    fn registration_is_published_once_without_credentials() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let id = crate::util::new_id();
+        record_registration(root.path(), &id, "org/repo", 13)?;
+        assert!(record_registration(root.path(), &id, "org/repo", 17).is_err());
+        let bytes = fs::read(receipt_path(root.path(), &id))?;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes)?,
+            json!({"repo":"org/repo","id":13})
+        );
+        assert_eq!(fs::read_dir(root.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn disabling_a_connecting_docker_listener_rechecks_for_claims() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let script = root.path().join("engine");
+        let cfg = json!({"root":root.path(),"docker":"/bin/sh","args":[script]});
+        let job = json!({"runner":"org/project","os":"linux"});
+        let marker = root.path().join("assignment");
+        claim(&marker)?;
+        for busy in [false, true] {
+            let seen = root.path().join("seen");
+            let _ = fs::remove_file(&seen);
+            let logs = if busy {
+                "echo 'Running job: test'"
+            } else {
+                "echo connecting"
+            };
+            fs::write(&script, format!(
+                "case $1 in logs) if test -e '{0}'; then {logs}; else touch '{0}'; echo connecting; fi;; top) echo '123 Runner.Listener';; esac",
+                seen.display()
+            ))?;
+            let mut run = json!({});
+            assert_eq!(
+                check_retirement(&cfg, &job, "test", &marker, 2, &mut run),
+                (!busy, false)
+            );
+            assert_eq!(run["runnerState"] == "busy", busy);
+        }
+        Ok(())
     }
 
     fn registered(status: &str, busy: bool, id: u64) -> Value {
@@ -692,7 +775,7 @@ mod tests {
         let mut services = Services::new(&cfg)?;
         services.sync(&json!({"jobs":[j]}))?;
         // Stop short of registration. No GitHub credentials are used.
-        let started = start_listener(&cfg, &j, &name, &services);
+        let started = start_listener(&cfg, &name, services.runner_bridge(&j)()?, || false);
         let networks = docker(
             &cfg,
             &["inspect", "-f", "{{json .NetworkSettings.Networks}}", &name],

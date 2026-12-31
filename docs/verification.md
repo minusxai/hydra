@@ -4,7 +4,13 @@ Use this matrix to distinguish tests that run on every change from checks that n
 
 ### Public release rehearsal
 
-On [`62a7e40`](https://github.com/minusxai/hydra/commit/62a7e4057981d58abbc457da046f01ea22cfe75e), [public CI](https://github.com/minusxai/hydra/actions/runs/52978553402) passed on Linux, macOS and Windows, including the Linux Docker suite and dashboard checks. [CodeQL](https://github.com/minusxai/hydra/actions/runs/52978553392) completed all four language scans. The [manual release rehearsal](https://github.com/minusxai/hydra/actions/runs/52978962391) built and packaged all five targets. It skipped publication.
+On [`fe6ea4b`](https://github.com/minusxai/hydra/commit/fe6ea4bf17d79c44f96863082c40848b03bdde7e), [public CI](https://github.com/minusxai/hydra/actions/runs/52996141027) passed on Linux, macOS and Windows, including Docker integration and dashboard tests. [CodeQL](https://github.com/minusxai/hydra/actions/runs/52996140953) reported zero findings in four scans. The [release rehearsal](https://github.com/minusxai/hydra/actions/runs/52996382659) built and ran all five targets. The downloaded binaries matched the five standalone packages and the client bundle. All six checksum and license checks passed. The workflow skipped publication.
+
+Additional checks on that revision:
+
+- A clean scheduler export reproduced the Lean translation and verification hashes. The axiom audit checked 3,929 declarations in nine modules. It covers the modeled scheduler decisions and transitions. Runner installation, OS process cleanup and provider calls rely on implementation tests.
+- The downloaded Apple Silicon build ran a real hub, worker and Docker job for each GitHub/GitLab and Tailscale/NetBird pairing. Each lookup left the queue unchanged. Each explicit submission printed the expected revision. These four cases used simulated provider commands and network identities. See [integration coverage](#integration-coverage) for separate live checks.
+- The service tests built the T3, Pi and PostgreSQL images in an isolated Docker engine. They checked T3 pairing, Pi RPC, PostgreSQL persistence across restarts and shared on-demand PostgreSQL cleanup after the final consumer exited.
 
 ### GitHub Actions runner checks
 
@@ -14,7 +20,7 @@ These runs used a disposable private repository. The third label selects the **w
 | --- | --- | --- |
 | `[self-hosted, hydra, linux]` | Two jobs ran in separate Docker containers on Apple Silicon. Disabling enrollment let the second finish. A third job continued through a worker restart and was then cancelled in Actions. | The Linux runner used its own Docker network. Its registration, container and local receipt were removed. |
 | `[self-hosted, hydra, macOS]` | Two fresh Tart guests reported Darwin, ran Xcode, compiled a C program with the macOS SDK and executed it. Disabling an idle replacement removed its registration. | Apple Silicon only. Killing the worker during another guest’s startup left a clone. Restart removed that clone and preserved the base. |
-| `[self-hosted, hydra, windows]` | A native Windows x64 runner accepted a real workflow and compiled and ran C# in PowerShell. Separate tests terminated a parent and grandchild process on explicit stop and on closing the Job Object. | The first test used a disposable Windows host and a preissued single-use registration. A fresh directory and process cleanup do not isolate files or credentials owned by the Windows user. |
+| `[self-hosted, hydra, windows]` | A physical Windows x64 PC registered two single-use runners and compiled and ran C# twice using `cmd`. The first PowerShell attempt failed under the host's script policy. The retries kept that policy intact. | The PC used a temporary tunnel for GitHub API calls during connectivity problems. A separate disposable host used preissued registrations. Tests checked process-tree cleanup on stop and Job Object close. Jobs can still access the Windows user's files and credentials. |
 
 To repeat, follow the [runner guide](../README.md#run-your-first-github-actions-job). Run the matching workflow twice and compare the runner names in Actions. Check that each registration disappears and that disabling the replacement removes the idle slot. Use a trusted repository and a dedicated account. Hydra reports the runner process exit. **GitHub Actions reports the workflow result**, including cancellation.
 

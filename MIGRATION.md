@@ -34,6 +34,12 @@ Existing Tailscale configurations keep working. For a manually managed T3 contai
 
 Existing `pair` commands keep working under **Pair service**. To show the application name and private link, add [`pairDisplay`](docs/integrations.md#pair-a-service). Hydra no longer guesses the application or token lifetime from the command.
 
+## GitHub Actions runners
+
+Before adding a second runner OS, update workflows that use `runs-on: [self-hosted, hydra]`. Add the intended OS label (`linux`, `macOS` or `windows`). Otherwise GitHub can assign an existing Linux job to a Mac or Windows runner.
+
+Before draining a worker, run `hydra setup runner off` in the worker directory to stop replacement runners. Let busy jobs finish. After upgrading, [enable the runner](README.md#run-your-first-github-actions-job) again under the worker account with the intended OS, for example `hydra setup runner OWNER/REPO --os windows`. This prepares the runner version used by the new binary. On Windows, use a dedicated non-admin account and a non-elevated terminal. Verify the runner is idle in GitHub, then run the sample workflow before resuming normal traffic.
+
 ## Repository upgrades
 
 Lane repositories run every lane on their first push to main after the upgrade, because no successful main commit is on record yet.

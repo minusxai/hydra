@@ -381,7 +381,11 @@ impl Executors {
             } else {
                 job
             };
-            if !self.get(owner).available() {
+            // A local enrollment can still be waiting on GitHub during a
+            // Docker outage. Deliver its stop signal before deferring I/O.
+            let executor = self.get(owner);
+            let stopping = job["status"] == "cancelling" && executor.owns(&assignment.id);
+            if !executor.available() && !stopping {
                 continue;
             }
             reconcile_with_latch(

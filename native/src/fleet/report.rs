@@ -43,9 +43,7 @@ fn runner_host_supported(os: crate::job::Os, b: &Value) -> bool {
                 && Arch::parse(s(&b["arch"])) == Some(Arch::Arm64)
                 && capabilities::guest_arm64_ready(b)
         }
-        crate::job::Os::Windows => {
-            b["os"] == "win32" && Arch::parse(s(&b["arch"])) == Some(Arch::X64)
-        }
+        crate::job::Os::Windows => capabilities::windows_runner_host(b),
     }
 }
 

@@ -123,6 +123,13 @@ fn check_slot(dev: &str, label: &str, host: Value, dev_cfg: Value, ok: bool) -> 
         assert_eq!(json!([d["free"], d["ramFree"]]), json!([0, 0]), "{tag}");
     }
     assert_eq!(f.job(s(&j["id"])).unwrap().backend(), backend, "{tag}");
+    let nodes = &f.resources()["nodes"];
+    assert!(
+        arr(&nodes[0]["executors"])
+            .iter()
+            .any(|p| p["capabilities"]["backend"] == json!(backend) && p["ready"] == true),
+        "{tag}: missing ready executor for issued runner"
+    );
     Ok(())
 }
 
@@ -402,5 +409,129 @@ fn nonlinux_runner_retirement_and_pending_stops() -> Result<()> {
         assert_eq!(restored.device(dev)?["online"], true, "{dev}");
         assert_runner(&cleared, "org/fresh", os, dev);
     }
+    Ok(())
+}
+
+#[test]
+fn profiles_can_share_only_idle_nonexclusive_listeners() -> Result<()> {
+    let profile = digest(&json!({"name":"build","args":["build"]}));
+    let repo = "example/project";
+    for (dev, os, budget) in [
+        ("mac", "macos", mac_cfg()),
+        ("mac", "macos", cfg(4, 8, 10)),
+        ("win", "windows", cfg(4, 5, 10)),
+        ("pc", "linux", cfg(4, 5, 10)),
+    ] {
+        let mut report = host(dev, json!({"profiles":[{"name":"build","id":profile}]}));
+        if dev == "pc" {
+            report["os"] = json!("linux");
+        }
+        let node = Node(dev, report);
+        let start_profile =
+            |f: &mut Fleet| f.call("profile", json!({"device":dev,"profile":profile}));
+        let mut f = fleet_of(dev, budget.clone())?;
+        let runner = node.slot(&mut f, repo, os, json!({}), "listener first");
+        assert!(f.busy(dev, true));
+        assert!(start_profile(&mut f).is_err());
+        let idle = ack(
+            &runner,
+            json!({"runnerState":"idle","running":true,"log":"Listening for Jobs"}),
+        );
+        let offer = node.slot(&mut f, repo, os, idle, "idle");
+        assert_eq!(offer["id"], runner["id"]);
+        assert_eq!(
+            open_runner(&f).unwrap().listener.runner_state,
+            Some(RunnerState::Idle)
+        );
+        let d = f.device(dev)?;
+        let exclusive = os == "macos";
+        assert_eq!(d["exclusive"], exclusive);
+        assert_eq!(f.busy(dev, true), exclusive);
+        assert_eq!(f.can_reserve(&d, true), !exclusive);
+        assert!(!f.can_reserve(&d, false));
+        if exclusive {
+            assert!(start_profile(&mut f).is_err());
+            assert_eq!(f.jobs().iter().filter(|j| j.active()).count(), 1);
+            assert_eq!(d["guestBusy"], budget.get("guest").is_some());
+            assert_eq!(d["free"], if budget.get("guest").is_some() { 4 } else { 2 });
+            assert_eq!(d["ramFree"], 4);
+            assert_eq!(d["diskFree"], 6);
+            launch(
+                &mut f,
+                json!([
+                    spec(
+                        "mac-step",
+                        json!({"device":dev,"os":"macos","cpu":2,"ram":4})
+                    ),
+                    spec(
+                        "linux-step",
+                        json!({"device":dev,"os":"linux","cpu":1,"ram":1})
+                    )
+                ]),
+            )?;
+            for key in ["mac-step", "linux-step"] {
+                assert_eq!(job(&f, key)["status"], "queued");
+            }
+            let wf = s(&f.workflows()[0]["id"]).to_owned();
+            f.cancel_workflow(&wf)?;
+            node.send(&mut f, ack(&offer, json!({"exit":0})));
+            assert_eq!(outcome(&f, s(&runner["id"])).0, Status::Succeeded);
+        }
+        let reserved = start_profile(&mut f)?;
+        assert_eq!(reserved["status"], "running");
+        if !exclusive {
+            assert_eq!(reserved["cpu"], 3);
+            assert_eq!(reserved["ram"], 3);
+        }
+        assert!(start_profile(&mut f).is_err());
+
+        // A profile that arrived first always owns the entire host.
+        let mut f = fleet_of(dev, budget)?;
+        node.send(&mut f, json!({}));
+        let profile = start_profile(&mut f)?;
+        let running = node.slot(&mut f, repo, os, json!({}), "profile first");
+        assert_eq!(running["id"], profile["id"]);
+        let queued = open_runner(&f).unwrap();
+        assert_eq!(queued.state.status, Status::Queued);
+        assert!(!queued.state.delivered);
+        assert_eq!(f.jobs().iter().filter(|j| j.active()).count(), 1);
+        let next = node.slot(
+            &mut f,
+            repo,
+            os,
+            ack(&running, json!({"exit":0})),
+            "after profile",
+        );
+        assert_runner(&next, repo, os, dev);
+    }
+    Ok(())
+}
+
+#[test]
+fn idle_linux_runner_can_share_a_mac_with_a_guest_workflow() -> Result<()> {
+    // Idle Linux listener on a Mac still allows a macOS workflow step via can_reserve(_, true).
+    let mut f = fleet();
+    let mac_runner = json!({"os":"darwin","executionVersion":1,"runner":"example/project"});
+    let offer = heartbeat(&mut f, "mac", mac_runner.clone());
+    let listener_job = offer["jobs"][0].clone();
+    assert_eq!(listener_job["os"], "linux");
+    let mut idle = mac_runner;
+    merge(
+        &mut idle,
+        ack(
+            &listener_job,
+            json!({"runnerState":"idle","running":true,"log":"Listening for Jobs"}),
+        ),
+    );
+    heartbeat(&mut f, "mac", idle);
+    assert!(!f.busy("mac", true));
+    launch(
+        &mut f,
+        json!([spec(
+            "mac-build",
+            json!({"device":"mac","os":"macos","cpu":2,"ram":4})
+        )]),
+    )?;
+    assert_eq!(job(&f, "mac-build")["status"], "running");
     Ok(())
 }

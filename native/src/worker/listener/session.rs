@@ -44,7 +44,22 @@ impl Session {
             *state = RunnerState::Idle;
         }
     }
-    pub(super) fn stop(&self) {
+    // An offline runner can stall before its first listening message. Probe
+    // only after GitHub has registered it, never during VM or archive setup.
+    fn stale(
+        &self,
+        run: &mut Value,
+        at: i64,
+        probe: impl FnOnce() -> Option<(RegKind, u64)>,
+    ) -> bool {
+        let before = *self.state.lock().unwrap();
+        if before == RunnerState::Busy || !receipt_path(&self.root, &self.id).is_file() {
+            return false;
+        }
+        listener_health(run, at, probe, |_| *self.state.lock().unwrap() == before)
+    }
+
+    pub(crate) fn stop(&self) {
         self.stop.store(true, Ordering::Release);
     }
     fn run(&self, cfg: &Value, launch: bool) -> Result<i32> {
@@ -168,13 +183,8 @@ impl Slot {
             if observed != RunnerState::Busy {
                 let disabled = session.target.enabled(root).is_ok_and(|v| !v);
                 let stale = !disabled
-                    && observed == RunnerState::Idle
-                    && listener_health(
-                        run,
-                        now(),
-                        || check_registration(cfg, job),
-                        |_| *session.state.lock().unwrap() == RunnerState::Idle,
-                    );
+                    && !task.worker.is_finished()
+                    && session.stale(run, now(), || check_registration(cfg, job));
                 let mut state = session.state.lock().unwrap();
                 if run["runnerState"] == "busy" {
                     *state = RunnerState::Busy;
@@ -305,6 +315,29 @@ mod tests {
             repo: "owner/project".to_owned(),
             os,
         }
+    }
+
+    #[test]
+    fn unconnected_sessions_require_registration_and_two_offline_probes() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        for os in [Os::Windows, Os::Macos] {
+            let id = crate::util::new_id();
+            let session = Session::new(tmp.path(), &id, target(os));
+            let mut run = json!({"runnerState":"unknown"});
+            let offline = || Some((RegKind::Offline, 11));
+            assert!(!session.stale(&mut run, 80_000, || panic!("still preparing")));
+            record_registration(tmp.path(), &id, "owner/project", 11)?;
+            assert!(!session.stale(&mut run, 100_000, offline));
+            assert!(!session.stale(&mut run, 120_000, || None));
+            assert!(!session.stale(&mut run, 140_000, offline));
+            assert!(session.stale(&mut run, 160_000, offline));
+            assert!(!session.stale(&mut run, 180_000, || {
+                session.observe("Running job: claimed");
+                offline()
+            }));
+            assert!(!session.stale(&mut run, 200_000, || panic!("already claimed")));
+        }
+        Ok(())
     }
 
     #[test]

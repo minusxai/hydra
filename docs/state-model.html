@@ -180,7 +180,7 @@ const types = {
   "Capacity": ["native/src/fleet/resources.rs", 70, "struct Capacity<'a> {\n    /// CPU cores, including fractional cores.\n    cpu: Option<&'a serde_json::Number>,\n    /// Memory in GiB.\n    ram: Option<&'a serde_json::Number>,\n    /// Disk space in GiB.\n    disk: Option<&'a serde_json::Number>,\n}"],
   "VolumeView": ["native/src/fleet/resources.rs", 106, "struct VolumeView<'a> {\n    /// Volume UUID referenced by JobSpec.volume_id.\n    id: &'a VolumeId,\n    /// Display name chosen when creating the volume.\n    name: &'a str,\n    /// Device that owns the files and reservation.\n    node: &'a str,\n    /// Latest provisioning state.\n    status: VolumeStatus,\n    /// Reserved disk space in GiB.\n    disk: u64,\n}"],
   "Service": ["native/src/fleet/service.rs", 78, "struct Service<'a> {\n    /// Stable ID of the service instance.\n    id: &'a str,\n    /// Application name or the dependency alias declared in the workflow.\n    name: &'a str,\n    /// Worker that runs this process.\n    node: &'a str,\n    /// Resolved demand. The public inventory includes CPU and memory.\n    budget: ServiceBudget,\n    /// Policy determining when to keep or release capacity.\n    lifetime: Lifetime<'a>,\n    /// The hub holds capacity, even if the worker cannot be reached.\n    reserved: bool,\n    /// Latest lifecycle observation.\n    status: ServiceStatus,\n}"],
-  "Capabilities": ["native/src/fleet/capabilities.rs", 14, "enum Capabilities<'a> {\n    /// Linux runtime with optional CUDA access.\n    Container {\n        /// Operating system inside the container.\n        os: &'static str,\n        /// CPU architecture of the Linux runtime.\n        arch: Option<Arch>,\n        /// Reported GPU memory in GiB when CUDA is available to containers.\n        cuda_gib: Option<f64>,\n    },\n    /// Managed macOS virtual machine.\n    Guest {\n        /// Operating system inside the guest.\n        os: &'static str,\n        /// CPU architecture of the guest.\n        arch: Option<Arch>,\n        /// Installed Xcode version, when reported.\n        xcode: Option<&'a str>,\n    },\n    /// Worker-local profiles and repository lanes.\n    ApprovedHost {\n        /// Host operating system reported by the worker.\n        os: &'a str,\n        /// Native CPU architecture of the host.\n        arch: Option<Arch>,\n    },\n}"],
+  "Capabilities": ["native/src/fleet/capabilities.rs", 14, "enum Capabilities<'a> {\n    /// Linux runtime with optional CUDA access.\n    Container {\n        /// Operating system inside the container.\n        os: &'static str,\n        /// CPU architecture of the Linux runtime.\n        arch: Option<Arch>,\n        /// Reported GPU memory in GiB when CUDA is available to containers.\n        cuda_gib: Option<f64>,\n    },\n    /// Managed macOS virtual machine.\n    Guest {\n        /// Operating system inside the guest.\n        os: &'static str,\n        /// CPU architecture of the guest.\n        arch: Option<Arch>,\n        /// Installed Xcode version, when reported.\n        xcode: Option<&'a str>,\n    },\n    /// Worker-local profiles, repository lanes and native Windows runners.\n    ApprovedHost {\n        /// Host operating system reported by the worker.\n        os: &'a str,\n        /// Native CPU architecture of the host.\n        arch: Option<Arch>,\n    },\n}"],
   "Probe": ["native/src/fleet/capabilities.rs", 49, "struct Probe<'a> {\n    /// What this particular runtime supports.\n    capabilities: Capabilities<'a>,\n    /// Whether the runtime is healthy. Capacity and grants are checked separately.\n    ready: bool,\n}"],
   "Requirements": ["native/src/fleet/capabilities.rs", 57, "enum Requirements<'a> {\n    /// Requirements for a Linux container.\n    Container {\n        /// Minimum CUDA memory in GiB if requested.\n        cuda_gib: Option<f64>,\n    },\n    /// Requirements for a macOS guest.\n    Guest {\n        /// Minimum Xcode version if requested.\n        xcode: Option<&'a str>,\n    },\n    /// Host jobs rely on approved profiles or lanes.\n    ApprovedHost,\n}"],
   "NodeReport": ["native/src/fleet/state.rs", 9, "struct NodeReport {\n    /// Hub receipt time in Unix milliseconds.\n    seen: Option<i64>,\n    /// Ticket protocol version advertised by this worker.\n    execution_version: Option<u64>,\n    /// Reported host operating system.\n    os: Option<String>,\n    /// Reported host CPU architecture.\n    arch: Option<String>,\n    /// Whether the container engine is unavailable.\n    engine_down: bool,\n    /// Worker health diagnostic, when present.\n    error: Option<String>,\n    /// Remaining runtime reports and device-specific measurements.\n    details: Map<String, Value>,\n}"],
@@ -192,7 +192,7 @@ const types = {
   "Request": ["native/src/fleet/persistent.rs", 9, "struct Request {\n    /// Immutable container ID. Imported reservations use a non-startable placeholder until discovery.\n    id: String,\n    /// Persistent files on the same node.\n    volume: VolumeId,\n    /// Display name from the local container engine.\n    name: String,\n    /// Requested CPU cores.\n    cpu: u32,\n    /// Requested memory in GiB.\n    ram: u32,\n}"],
   "ContainerState": ["native/src/application.rs", 15, "enum ContainerState {\n    /// A stopped intent eligible for a start grant.\n    Created,\n    /// Docker confirms the process is running.\n    Running,\n    /// A known container that cannot be started by a grant.\n    Unavailable,\n}"],
   "ServiceLease": ["native/src/fleet/lease.rs", 8, "struct ServiceLease {\n    /// Stable reservation ID issued by the hub.\n    id: String,\n    /// Worker hosting this service.\n    device: String,\n    /// Name by which jobs refer to the service.\n    alias: String,\n    /// ID of the workflow run that owns this lease.\n    workflow: String,\n    /// Service configuration used to launch the dependency.\n    spec: ServiceSpec,\n    /// IDs of jobs still holding the reservation.\n    consumers: Vec<String>,\n    /// Reservation time in Unix milliseconds.\n    created: Option<i64>,\n    /// Durable protocol phase. Endpoint credentials are refreshed independently.\n    phase: LeasePhase,\n    /// Additional lease fields retained across checkpoint writes.\n    other: Map<String, Value>,\n}"],
-  "Overflow": ["native/src/fleet.rs", 110, "struct Overflow {\n    /// Provider ID recorded on remote placements.\n    id: &'static str,\n    /// Architecture available to jobs using this provider.\n    arch: Arch,\n    /// Maximum concurrent assignments.\n    slots: u32,\n    /// Provider eligibility check run before reserving a slot.\n    accepts: std::sync::Arc<dyn Fn(&Job) -> bool + Send + Sync>,\n}"],
+  "Overflow": ["native/src/fleet.rs", 113, "struct Overflow {\n    /// Provider ID recorded on remote placements.\n    id: &'static str,\n    /// Architecture available to jobs using this provider.\n    arch: Arch,\n    /// Maximum concurrent assignments.\n    slots: u32,\n    /// Provider eligibility check run before reserving a slot.\n    accepts: std::sync::Arc<dyn Fn(&Job) -> bool + Send + Sync>,\n}"],
   "Observation": ["scheduler/src/distributed.rs", 390, "enum Observation {\n    /// Discard a stale report or one for a closed execution.\n    Ignore,\n    /// Accept progress and return the next ticket revision.\n    Advance(u64),\n    /// Accept a terminal report and close this execution.\n    Finish,\n}"],
   "Gpu": ["native/src/job/resources.rs", 7, "enum Gpu {\n    /// A CUDA-capable executor.\n    Cuda,\n    /// A Metal-capable executor.\n    Metal,\n}"],
   "Resources": ["native/src/job/resources.rs", 26, "struct Resources {\n    /// Minimum CPU cores.\n    cpu: Option<u32>,\n    /// Minimum RAM in GiB.\n    ram: Option<u32>,\n    /// Requested disk space in GiB.\n    disk: Option<u32>,\n    /// CPU target of this execution.\n    arch: Option<Arch>,\n    /// Minimum version of Xcode for a macOS guest.\n    xcode: Option<String>,\n    /// Required accelerator API.\n    gpu: Option<Gpu>,\n    /// Required accelerator memory in GiB.\n    gpu_memory: Option<u32>,\n    /// Maximum number of processes in a Linux job.\n    pids: Option<u32>,\n    /// Shared memory in GiB, included in the job's RAM budget.\n    shm: Option<u32>,\n}"],
@@ -399,15 +399,22 @@ function step(to) {
   if (to < 0 || to >= steps.length) return;
   position = to;
   const key = steps[to];
+  const focused = document.activeElement;
+  const prev = el('prev'), next = el('next');
   el('count').textContent = (to+1)+' / '+steps.length;
-  el('prev').disabled = to===0;
-  el('next').disabled = to===steps.length-1;
+  prev.disabled = to===0;
+  next.disabled = to===steps.length-1;
   el('event').textContent = events[key][0];
   el('why').textContent = events[key][1];
   Array.from(el('steps').children).forEach((li,i) => {
     li.classList.toggle('past',i<to);
     li.firstChild.setAttribute('aria-current',i===to?'step':'false');
   });
+  if (focused === prev && prev.disabled) {
+    (next.disabled ? el('steps').children[to].firstChild : next).focus();
+  } else if (focused === next && next.disabled) {
+    (prev.disabled ? el('steps').children[to].firstChild : prev).focus();
+  }
   const field = (name,value,style='') => '<div><dt>'+name+'</dt><dd class="'+style+'">'+value+'</dd></div>';
   const service = serviceStates[key];
   el('inspect').innerHTML = service ? link('Service','Inspect Service →') : link('Lifecycle','Inspect Lifecycle →');
@@ -453,14 +460,17 @@ paths.forEach(([name]) => el('case').add(new Option(name)));
 el('case').onchange = scenario;
 el('prev').onclick = () => step(position-1);
 el('next').onclick = () => step(position+1);
-el('machine').onkeydown = e => {
-  if (e.target.tagName==='SELECT' || e.altKey || e.metaKey || e.ctrlKey) return;
-  if (['ArrowLeft','ArrowRight'].includes(e.key)) {
-    e.preventDefault();
-    step(position+(e.key==='ArrowLeft'?-1:1));
+function onStepKey(e) {
+  if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  step(position+(e.key==='ArrowLeft'?-1:1));
+  if (e.currentTarget === el('steps')) {
     el('steps').children[position].firstChild.focus();
   }
-};
+}
+el('steps').onkeydown = onStepKey;
+el('machine').querySelector('.pager').onkeydown = onStepKey;
 const stack = [];
 let current;
 for (const [group,names] of Object.entries(groups)) {
@@ -507,7 +517,7 @@ document.addEventListener('click', e => {
 });
 scenario();
 inspect('Service');
-view(true);
+view(false);
 </script>
 </body>
 </html>

@@ -34,7 +34,7 @@ enum Capabilities<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         xcode: Option<&'a str>,
     },
-    /// Worker-local profiles and repository lanes.
+    /// Worker-local profiles, repository lanes and native Windows runners.
     ApprovedHost {
         /// Host operating system reported by the worker.
         os: &'a str,
@@ -163,6 +163,10 @@ impl Backend {
     }
 }
 
+pub(super) fn windows_runner_host(d: &Value) -> bool {
+    d["os"] == "win32" && host_arch(d) == Some(Arch::X64)
+}
+
 pub(super) fn inventory(d: &Value) -> Vec<Probe<'_>> {
     if truth(&d["inferenceOnly"]) {
         return Vec::new();
@@ -177,7 +181,12 @@ pub(super) fn inventory(d: &Value) -> Vec<Probe<'_>> {
         && arr(&cap["sourceIds"])
             .iter()
             .any(|id| !arr(&cap["guestLanes"][id.to_string()]).is_empty());
-    if !arr(&d["profiles"]).is_empty() || !arr(&d["repositoryIds"]).is_empty() || has_lane {
+    let native_runner = d["runnerOs"] == "windows" && truth(&d["runner"]) && windows_runner_host(d);
+    if !arr(&d["profiles"]).is_empty()
+        || !arr(&d["repositoryIds"]).is_empty()
+        || has_lane
+        || native_runner
+    {
         probes.push(Backend::ApprovedHost.probe(d));
     }
     for probe in &mut probes {

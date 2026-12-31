@@ -68,7 +68,7 @@ function placement(j,details=false){
           o.failures?o.failures+'% recent infrastructure failure estimate':''].filter(Boolean).join(' · '))
       }
     }
-    const os=j.os==='macos'?'macOS VM':j.os==='linux'?'Linux':j.os
+    const os=j.os==='macos'?'macOS VM':j.os==='linux'?'Linux':j.os==='windows'?'Windows':j.os
     const specs=[os,...requirements(j.requires)].filter(Boolean)
     if(specs.length)notes.push(specs.join(' · '))
   }
@@ -86,7 +86,8 @@ function stalled(j){
   const d=device(j.device)
   if(!d)return ''
   if(!d.online)return d.name+' is offline'
-  return d.linuxError&&!j.repoId&&!j.profile&&j.os!=='macos'?'Containers unavailable on '+d.name:''
+  if(j.repoId||j.lane||j.profile||j.os==='macos'||(j.runner&&j.os==='windows'))return ''
+  return d.linuxError?'Containers unavailable on '+d.name:''
 }
 const failure=j=>[...new Set([j.timedOut&&'Timed out after '+n(j.timedOut)+' minutes',named(j.error)])].filter(Boolean).join(' · ')
 function progress(j){
