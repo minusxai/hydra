@@ -111,14 +111,25 @@ esac
             poll(exec, ctx, job, runs)?;
             wait_for(&root.join("entered.jit"))?;
             if cancel {
+                // Another assignment loses Docker while GitHub is issuing JIT.
+                fs::write(root.join("offline"), "")?;
+                assert!(exec.docker.mark_lost(ctx.cfg));
                 job["status"] = json!("cancelling");
             }
             poll(exec, ctx, job, runs)?;
             assert!(!terminal(&runs[&id]));
+            if cancel {
+                // Docker returns before the worker probes it again.
+                fs::remove_file(root.join("offline"))?;
+            }
             fs::remove_file(&gate)?;
             wait_for_run(&mut exec.docker, &id, runs, |r| {
                 r["telemetry"]["createMs"].is_number()
             });
+            if cancel {
+                assert!(!root.join("delivered").exists());
+                assert!(!exec.docker.mark_lost(ctx.cfg));
+            }
             poll(exec, ctx, job, runs)?;
             let receipt: Value =
                 serde_json::from_slice(&fs::read(root.join(format!("hydra-{id}.registration")))?)?;
