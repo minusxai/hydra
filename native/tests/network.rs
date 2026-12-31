@@ -8,12 +8,12 @@ use hmac::{Hmac, Mac};
 use reqwest::blocking::RequestBuilder;
 use serde_json::{json, Value};
 use sha2::Sha256;
+#[cfg(unix)]
+use std::process::Command;
 use std::{
     fs,
     net::{Ipv4Addr, TcpListener},
 };
-#[cfg(unix)]
-use std::{os::unix::fs::PermissionsExt, process::Command};
 
 #[test]
 fn approved_native_profile_runs_when_the_container_engine_is_unavailable() -> Result<()> {
@@ -692,8 +692,7 @@ case "$2" in
 esac
 "#
             );
-            fs::write(&cmd, script)?;
-            fs::set_permissions(&cmd, fs::Permissions::from_mode(0o700))?;
+            common::write_executable(&cmd, &script)?;
             let invoke = |args: &[&str]| {
                 Command::new(env!("CARGO_BIN_EXE_hydra"))
                     .current_dir(f.dir.path())
@@ -899,7 +898,7 @@ fn setup_join_probes_the_selected_engine_before_persisting_it() -> Result<()> {
         }),
     )?;
     let docker = dir.join("docker");
-    fs::write(
+    common::write_executable(
         &docker,
         r#"#!/bin/sh
 echo "$*" >> calls
@@ -912,7 +911,6 @@ case "$*" in
 esac
 "#,
     )?;
-    fs::set_permissions(&docker, fs::Permissions::from_mode(0o700))?;
     let mut join = Command::new(env!("CARGO_BIN_EXE_hydra"));
     join.current_dir(dir)
         .args(["setup", "join", "100.64.0.2", "--cli"])

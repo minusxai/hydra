@@ -28,10 +28,8 @@ fn test_harness(
 
 #[cfg(unix)]
 fn write_script(dir: &Path, name: &str, body: &str) -> Result<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join(name);
-    fs::write(&path, format!("#!/bin/sh\nset -eu\n{body}\n"))?;
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+    crate::test_script::write_executable(&path, &format!("#!/bin/sh\nset -eu\n{body}\n"))?;
     Ok(path)
 }
 

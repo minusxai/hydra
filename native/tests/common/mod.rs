@@ -3,7 +3,9 @@ use anyhow::{ensure, Context, Result};
 use reqwest::blocking::{Client, RequestBuilder};
 use serde_json::{json, Value};
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+mod script;
+#[cfg(unix)]
+pub use script::write_executable;
 use std::{
     fs,
     net::{Ipv4Addr, TcpListener, TcpStream},
@@ -73,8 +75,7 @@ impl Fixture {
         #[cfg(unix)]
         let identity = {
             let path = dir.path().join("identity");
-            fs::write(&path, "#!/bin/sh\nexec /bin/cat status.json\n")?;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+            write_executable(&path, "#!/bin/sh\nexec /bin/cat status.json\n")?;
             path
         };
         #[cfg(windows)]

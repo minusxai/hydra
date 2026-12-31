@@ -609,7 +609,6 @@ pub fn start_secret(cfg: &Value, j: &Value, name: &str) -> Result<()> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn sweep_keeps_staged_sources_for_active_and_pending_stop_assignments() -> Result<()> {
@@ -620,9 +619,9 @@ mod tests {
         fs::create_dir(&containers)?;
         fs::create_dir(&volumes)?;
         let engine = root.join("docker");
-        fs::write(
+        crate::test_script::write_executable(
             &engine,
-            format!(
+            &format!(
                 r#"#!/bin/sh
 set -eu
 case "$1 $2" in
@@ -637,7 +636,6 @@ esac
                 volumes = volumes.display(),
             ),
         )?;
-        fs::set_permissions(&engine, fs::Permissions::from_mode(0o700))?;
         let cfg = json!({"root": root, "docker": engine, "args": []});
 
         let make_staged = |job_id: &str| -> Result<String> {

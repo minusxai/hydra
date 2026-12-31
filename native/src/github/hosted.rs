@@ -490,10 +490,9 @@ fn restart_interrupts_corrupt_legacy_jobs_before_checkpointing_again() -> Result
 #[cfg(unix)]
 #[test]
 fn restart_reconciles_a_lost_dispatch_reply_without_resending() -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir()?;
     let gh = dir.path().join("gh");
-    fs::write(
+    crate::test_script::write_executable(
         &gh,
         r#"#!/bin/sh
 case "$4" in
@@ -505,7 +504,6 @@ case "$4" in
 esac
 "#,
     )?;
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o700))?;
     let c = json!({"gh":gh,"repo":"org/repo","id":7});
     let config = json!({"db":dir.path().join("state.db"),"devices":{},"hosted":c});
     let open = || -> Result<Shared> { Ok(Arc::new(Mutex::new(Hub::open(config.clone())?))) };

@@ -390,13 +390,12 @@ pub(super) fn run(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     #[test]
     fn offline_guest_and_owned_clone_recovery() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         let bin = dir.join("tart");
-        fs::write(
+        crate::test_script::write_executable(
             &bin,
             r#"#!/bin/sh
 set -eu
@@ -419,7 +418,6 @@ esac
 "#,
         )
         .unwrap();
-        fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
         let cfg = json!({"root":dir,"tart":{"binary":bin,"base":"template","home":dir,"xcode":"26.6"},"volumes":{"cache":dir}});
         let mut job = json!({"cpu":2,"ram":4,"command":"echo \"don't\"","volumes":["cache:/Volumes/cache:ro"],"requires":{"xcode":"26.10"}});
         let result = Shared::default();

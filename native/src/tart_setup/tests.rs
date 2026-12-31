@@ -41,11 +41,10 @@ fn rejects_corrupt_archive_before_extraction() {
 #[cfg(unix)]
 #[test]
 fn installs_in_isolated_base_then_checks_separate_clone_and_cleans_up() -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path();
     let binary = dir.join("tart");
-    fs::write(
+    crate::test_script::write_executable(
         &binary,
         r#"#!/bin/sh
 set -eu
@@ -68,7 +67,6 @@ case "$1" in
 esac
 "#,
     )?;
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o700))?;
     let cfg =
         json!({"root":dir,"tart":{"binary":binary,"base":"hb-test","home":dir,"xcode":"26.6"}});
     let stage = tempfile::tempdir_in(dir)?;
