@@ -33,9 +33,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check release pins in both installers
+        if: runner.os == 'Linux' && github.repository == 'minusxai/hydra'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/check-installer-pin.sh
+      - name: Test macOS signing and notarization failure handling offline
+        if: runner.os == 'macOS'
+        run: /bin/bash test/sign-macos.sh
       - name: Test the shell installer offline
         if: runner.os != 'Windows'
         run: sh test/install.sh
+      - name: Verify a real Windows signature and reject changes
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./test/verify-windows.ps1
       - name: Test the Windows installer offline
         if: runner.os == 'Windows'
         shell: powershell

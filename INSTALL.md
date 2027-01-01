@@ -134,13 +134,14 @@ This allows jobs, model services and volumes on the pinned peer while restrictin
 
 ## Verify a manual download
 
-Open [Hydra v0.4.0](https://github.com/minusxai/hydra/releases/tag/v0.4.0). Save `SHA256SUMS.txt` and the [archive for your OS and CPU](docs/release.md#validate-without-publishing) in a new directory. Check the exact filename before extracting. The binaries are unsigned. The checksums detect corruption and rely on the same trusted release source.
+Open [Hydra v0.4.0](https://github.com/minusxai/hydra/releases/tag/v0.4.0). Save `SHA256SUMS.txt` and the [archive for your OS and CPU](docs/release.md#validate-without-publishing) in a new directory. Check the exact filename before extracting. The v0.4.0 binaries are unsigned. Verify the checksum list against the digest in your trusted copy of these instructions before using it. For later signed releases, follow the [provenance checks](docs/release.md#verify-and-promote).
 
 On macOS or Linux, substitute your archive name. Use `sha256sum` in place of `shasum -a 256` on Linux if needed.
 
 ```sh
 file=hydra-v0.4.0-darwin-arm64.tar.gz
-awk -v name="$file" '$2 == name' SHA256SUMS.txt | shasum -a 256 -c - &&
+printf '%s  SHA256SUMS.txt\n' 414c022686434913564735697b5d22931b1513d6e4ab495d5465105d7f8f41e9 | shasum -a 256 -c - &&
+  awk -v name="$file" '$2 == name' SHA256SUMS.txt | shasum -a 256 -c - &&
   tar -xzf "$file" && ./hydra --version
 ```
 
@@ -148,6 +149,7 @@ On Windows x64, use PowerShell.
 
 ```powershell
 $file = 'hydra-v0.4.0-win32-x64.zip'
+if ((Get-FileHash SHA256SUMS.txt).Hash -ne '414c022686434913564735697b5d22931b1513d6e4ab495d5465105d7f8f41e9') { throw 'Unexpected checksum list' }
 $hash = (Get-FileHash -Algorithm SHA256 $file).Hash
 if ((Get-Content SHA256SUMS.txt) -notcontains "$hash  $file") { throw 'Checksum mismatch' }
 Expand-Archive $file -DestinationPath .\hydra-release

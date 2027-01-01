@@ -238,5 +238,5 @@ if (( gatekeeper_ok != 1 )); then
   die "Gatekeeper notarization verification failed for $target"
 fi
 
-printf 'Signed, notarized, and verified %s (team %s, submission %s)\n' \
-  "$(basename -- "$target")" "$HYDRA_APPLE_TEAM_ID" "${notary_id:-unknown}"
+printf 'Signed, notarized, and verified %s (submission %s)\n' \
+  "$(basename -- "$target")" "${notary_id:-unknown}"
