@@ -75,82 +75,8 @@ jobs:
           path: build/release/${{ matrix.exe }}
           if-no-files-found: error
 
-  # Build jobs run the toolchain without access to publisher credentials.
-  sign:
-    needs: build
-    if: github.event_name == 'push'
-    environment: release-signing
-    permissions:
-      contents: read
-      id-token: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-15, target: darwin-arm64, exe: hydra }
-          - { os: macos-15-intel, target: darwin-x64, exe: hydra }
-          - { os: windows-latest, target: win32-x64, exe: hydra.exe }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ matrix.target }}
-          path: signing
-      - name: Sign and notarize the macOS executable
-        if: runner.os == 'macOS'
-        env:
-          HYDRA_MAC_CERT_BASE64: ${{ secrets.HYDRA_MAC_CERT_BASE64 }}
-          HYDRA_MAC_CERT_PASSWORD: ${{ secrets.HYDRA_MAC_CERT_PASSWORD }}
-          HYDRA_APPLE_TEAM_ID: ${{ secrets.HYDRA_APPLE_TEAM_ID }}
-          HYDRA_APPLE_KEY_BASE64: ${{ secrets.HYDRA_APPLE_KEY_BASE64 }}
-          HYDRA_APPLE_KEY_ID: ${{ secrets.HYDRA_APPLE_KEY_ID }}
-          HYDRA_APPLE_ISSUER_ID: ${{ secrets.HYDRA_APPLE_ISSUER_ID }}
-        run: |
-          chmod 755 signing/hydra
-          bash scripts/sign-macos.sh signing/hydra
-      - name: Authenticate to Azure with the release environment identity
-        if: runner.os == 'Windows'
-        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Sign and timestamp the Windows executable
-        if: runner.os == 'Windows'
-        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
-        with:
-          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
-          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ secrets.AZURE_SIGNING_CERT_PROFILE }}
-          files: ${{ github.workspace }}\signing\hydra.exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
-          cache-dependencies: false
-          exclude-environment-credential: true
-          exclude-azure-cli-credential: false
-      - name: Require the trusted Windows publisher and timestamp
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          EXPECTED_SUBJECT: ${{ secrets.WINDOWS_SIGNER_SUBJECT }}
-        run: ./scripts/verify-windows.ps1 signing/hydra.exe
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: signed-${{ matrix.target }}
-          path: signing/${{ matrix.exe }}
-          if-no-files-found: error
-
   package:
-    needs: [build, sign]
-    if: >-
-      always() && !cancelled() && needs.build.result == 'success' &&
-      ((github.event_name == 'push' && needs.sign.result == 'success') ||
-       (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'))
+    needs: build
     permissions:
       contents: read
       id-token: write
@@ -164,14 +90,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: incoming
-          pattern: ${{ github.event_name == 'push' && '{linux-*,signed-*}' || '{linux-*,darwin-*,win32-*}' }}
-      - name: Select only signed Mac and Windows builds for publication
-        if: github.event_name == 'push'
-        run: |
-          for target in darwin-arm64 darwin-x64 win32-x64; do
-            test ! -e "incoming/$target"
-            mv "incoming/signed-$target" "incoming/$target"
-          done
+          pattern: '{linux-*,darwin-*,win32-*}'
       - run: scripts/package-release.sh incoming dist
       - name: Attest the exact archives, manifest and standalone executables
         if: github.event_name == 'push'
@@ -211,6 +130,7 @@ jobs:
               --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"
           done
           flags=(--repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes)
+          flags+=(--notes "GitHub Actions signed the build provenance for all five executables, six archives and SHA256SUMS.txt using Sigstore. See [verification instructions](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/release.md#verify-and-promote). These builds do not carry Apple Developer ID or Windows Authenticode signatures.")
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" "${flags[@]}" hydra-* SHA256SUMS.txt
 
