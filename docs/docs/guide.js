@@ -40,6 +40,8 @@
       hits.push({href, page, section, rank})
     }
     results.replaceChildren()
+    document.querySelector('#result-count').textContent = hits.length
+      ? 'Showing ' + Math.min(hits.length, 20) + ' results' : 'No matching guides'
     if (!hits.length) results.textContent = 'No matching guides. Try “runner”, “NetBird” or “volume”.'
     for (const hit of hits.sort((a,b) => b.rank - a.rank).slice(0, 20)) {
       const link = document.createElement('a')
@@ -91,24 +93,29 @@
     }
   })
 
-  // Keep short examples out of the tab order. Long examples and tables need
-  // keyboard focus for horizontal scrolling, including after platform changes.
-  const scrollRegions = document.querySelectorAll('pre > code, article table')
-  function updateScrollFocus() {
-    for (const el of scrollRegions) {
-      if (el.scrollWidth > el.clientWidth) el.tabIndex = 0
-      else el.removeAttribute('tabindex')
+  // Only wide tables need a scroll cue and a keyboard stop.
+  const tableSizes = new ResizeObserver(entries => {
+    for (const {target: table} of entries) {
+      const wide = table.scrollWidth > table.clientWidth
+      table.previousElementSibling.hidden = !wide
+      if (wide) table.tabIndex = 0
+      else table.removeAttribute('tabindex')
     }
-  }
-  window.addEventListener('resize', updateScrollFocus)
-  new MutationObserver(updateScrollFocus).observe(document.querySelector('article'), {
-    childList: true, subtree: true,
   })
-  window.addEventListener('load', updateScrollFocus)
+  for (const table of document.querySelectorAll('article table')) {
+    const hint = document.createElement('p')
+    hint.className = 'table-hint'
+    hint.textContent = 'Scroll sideways to see all columns →'
+    hint.hidden = true
+    table.before(hint)
+    tableSizes.observe(table)
+  }
 
   for (const code of document.querySelectorAll('pre > code')) {
     const button = document.createElement('button')
+    button.type = 'button'
     button.className = 'copy'
+    button.setAttribute('aria-label', 'Copy ' + (code.id === 'workflow-yaml' ? 'workflow YAML' : 'code example'))
     button.textContent = 'Copy'
     button.onclick = async () => {
       try {
@@ -122,6 +129,7 @@
         selection.addRange(range)
         button.textContent = 'Selected'
       }
+      document.querySelector('#copied').textContent = button.textContent + ' code example'
       setTimeout(() => { button.textContent = 'Copy' }, 1800)
     }
     code.after(button)

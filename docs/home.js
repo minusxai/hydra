@@ -106,32 +106,43 @@ if (installSection && installBox && installButtons.length) {
       selectInstallPlatform(button.dataset.installOs)
     })
   }
+}
 
-  for (const copyButton of installBox.querySelectorAll('[data-copy-cmd]')) {
-    let resetTimer = null
-    copyButton.addEventListener('click', async () => {
-      const box = copyButton.closest('.command-box')
-      const codeEl = box && box.querySelector('[data-copy-target]')
-      if (!codeEl) return
-      const text = codeEl.textContent.trim()
-      const copied = await copyInstallCommand(text, codeEl)
-      if (resetTimer) clearTimeout(resetTimer)
-      if (copied) {
-        copyButton.textContent = 'Copied'
-        copyButton.dataset.copied = 'true'
-        if (copyLive) copyLive.textContent = 'Copied install command.'
-      } else {
-        copyButton.textContent = 'Selected'
-        delete copyButton.dataset.copied
-        if (copyLive) copyLive.textContent = 'Selected install command to copy.'
-      }
-      resetTimer = setTimeout(() => {
-        copyButton.textContent = 'Copy'
-        delete copyButton.dataset.copied
-        resetTimer = null
-      }, 1800)
-    })
-  }
+// Bind each button to the displayed code, including the selected workflow YAML.
+for (const code of document.querySelectorAll('.steps pre > code:not([data-copy-target])')) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'copy-btn'
+  button.dataset.copyCmd = ''
+  button.textContent = 'Copy'
+  button.setAttribute('aria-label', code.closest('[data-workflow-panel]') ? 'Copy workflow YAML' : 'Copy commands')
+  code.before(button)
+}
+for (const copyButton of document.querySelectorAll('[data-copy-cmd]')) {
+  let resetTimer = null
+  copyButton.addEventListener('click', async () => {
+    const box = copyButton.closest('.command-box, pre')
+    const codeEl = box && box.querySelector('code')
+    if (!codeEl) return
+    const label = copyButton.closest('.command-box') ? 'install command' : 'example'
+    const text = codeEl.textContent.trim()
+    const copied = await copyInstallCommand(text, codeEl)
+    if (resetTimer) clearTimeout(resetTimer)
+    if (copied) {
+      copyButton.textContent = 'Copied'
+      copyButton.dataset.copied = 'true'
+      if (copyLive) copyLive.textContent = 'Copied ' + label + '.'
+    } else {
+      copyButton.textContent = 'Selected'
+      delete copyButton.dataset.copied
+      if (copyLive) copyLive.textContent = 'Selected ' + label + ' to copy.'
+    }
+    resetTimer = setTimeout(() => {
+      copyButton.textContent = 'Copy'
+      delete copyButton.dataset.copied
+      resetTimer = null
+    }, 1800)
+  })
 }
 
 const workflowButtons = document.querySelectorAll('[data-workflow-os]')
@@ -139,6 +150,11 @@ const workflowPanels = document.querySelectorAll('[data-workflow-panel]')
 for (const button of workflowButtons) {
   button.addEventListener('click', () => {
     const os = button.dataset.workflowOs
+    const hint = document.querySelector('[data-runner-hint]')
+    const link = document.createElement('a')
+    link.href = 'docs/runner.html?os=' + os + '#register'
+    link.textContent = 'register a runner with --os ' + os
+    hint.replaceChildren('Before running this workflow, ', link, '.')
     for (const other of workflowButtons) other.setAttribute('aria-pressed', String(other === button))
     for (const panel of workflowPanels) panel.hidden = panel.dataset.workflowPanel !== os
   })

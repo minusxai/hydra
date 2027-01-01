@@ -21,11 +21,11 @@
 <body>
 <a href="#content" class="skip">Skip to content</a>
 <header><div class="top">
-<button id="menu" aria-controls="sidebar" aria-expanded="false" aria-label="Browse guides"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+<button id="menu" aria-controls="sidebar" aria-expanded="false" aria-label="Browse guides"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 <a class="brand" href="../index.html"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 5v10q0 6 6 6h16q6 0 6-6V5M20 5v30M6 35v-8q0-6 6-6m22 14v-8q0-6-6-6"/></svg>Hydra</a>
 <a class="docs" href="index.html">Docs</a>
 <a class="version" href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">v0.4.1</a>
-<button id="search" aria-label="Search docs" aria-keyshortcuts="/"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Search docs</span><kbd aria-hidden="true">/</kbd></button>
+<button id="search" aria-label="Search docs" aria-keyshortcuts="/"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Search docs</span><kbd aria-hidden="true">/</kbd></button>
 <a class="github" href="https://github.com/minusxai/hydra">GitHub ↗</a>
 </div></header>
 <div class="frame">
@@ -36,7 +36,7 @@
 <a href="concepts.html">Core concepts</a>
 <h2>Run workloads</h2>
 <a href="fleet.html">Local jobs and capacity</a>
-<a href="workflow.html">Workflow syntax</a>
+<a href="workflow.html">Hydra workflow syntax</a>
 <a href="integrations.html">Integrations and services</a>
 <a href="repositories.html">Repository CI</a>
 <h2>Operate</h2>
@@ -52,6 +52,7 @@
 <a href="development.html">Development and proofs</a>
 <a href="contributing.html">Contributing</a>
 <a href="release.html">Release process</a>
+<div class="mobile-links"><a href="https://github.com/minusxai/hydra">GitHub ↗</a><a href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">v0.4.1 ↗</a></div>
 </nav>
 <main id="content" tabindex="-1">
 <div class="crumb">Understand Hydra</div>
@@ -92,7 +93,7 @@
 </tr>
 </tbody>
 </table>
-<p>A volume reserves disk on one node. Create one with <code>POST /api/volumes</code> and a body such as <code>{&quot;name&quot;:&quot;build&quot;,&quot;device&quot;:&quot;node-1&quot;,&quot;disk&quot;:10}</code>. After provisioning, send <code>{&quot;command&quot;:&quot;make&quot;,&quot;volume&quot;:&quot;&lt;uuid&gt;&quot;}</code> to <code>POST /api/jobs</code>. The command requests its own CPU and RAM, defaults to one core and 1 GiB, and runs on the owner. Only one shell job at a time may use the volume. Ending that job leaves the files in place.</p>
+<p>A volume reserves disk on one node. Create one with <code>POST /api/volumes</code> and a body such as <code>{&quot;name&quot;:&quot;build&quot;,&quot;device&quot;:&quot;node-1&quot;,&quot;disk&quot;:1}</code>. After provisioning, send <code>{&quot;command&quot;:&quot;make&quot;,&quot;volume&quot;:&quot;&lt;uuid&gt;&quot;}</code> to <code>POST /api/jobs</code>. The command requests its own CPU and RAM, defaults to one core and 1 GiB, and runs on the owner. Only one shell job at a time may use the volume. Ending that job leaves the files in place.</p>
 <h3 id="service-lifetime">Service lifetime</h3>
 <p>Every service has one lifetime, a current status and a separate <code>reserved</code> flag. A status of <code>unavailable</code> can mean a worker stopped reporting while it still holds resources. The hub never treats silence as proof of removal.</p>
 <table>
@@ -424,8 +425,9 @@ cargo test --locked --manifest-path native/Cargo.toml --test network macos_job_r
 </article>
 <div class="foot"><a href="https://github.com/minusxai/hydra/blob/main/docs/architecture.md">View source ↗</a><a href="https://github.com/minusxai/hydra/issues">Report a docs issue ↗</a></div>
 <nav class="pager" aria-label="More guides"><a rel="prev" href="security.html"><small>Previous</small>Security</a><a rel="next" href="verification.html"><small>Next</small>Test coverage</a></nav>
+<span id="copied" class="sr-only" role="status"></span>
 </main>
-<aside id="outline"><strong>On this page</strong>
+<aside id="outline" aria-label="On this page"><strong>On this page</strong>
 <a href="#four-resources">Four resources</a>
 <a href="#what-a-node-advertises">What a node advertises</a>
 <a href="#state-and-recovery">State and recovery</a>
@@ -435,6 +437,7 @@ cargo test --locked --manifest-path native/Cargo.toml --test network macos_job_r
 </div>
 <dialog id="finder" aria-label="Search documentation">
 <div class="input"><input id="query" type="search" placeholder="Search guides, commands and concepts" aria-label="Search guides" autocomplete="off"><button id="close">Close</button></div>
+<span id="result-count" class="sr-only" role="status"></span>
 <div id="results"></div>
 </dialog>
 </body>

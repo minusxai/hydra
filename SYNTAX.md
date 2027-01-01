@@ -1,5 +1,7 @@
 # Running a workflow in Hydra
 
+This guide covers YAML that the Hydra hub schedules on your devices. For a workflow in `.github/workflows/` assigned by GitHub Actions, use [the runner guide](https://minusxai.github.io/hydra/docs/runner.html#workflow). The syntax restrictions below apply only to Hydra-scheduled workflows.
+
 Open **Workflows** in the private dashboard and submit trusted YAML. This runs once on your enrolled devices. It does not enable a GitHub trigger or modify the repository’s existing CI.
 
 ```yaml

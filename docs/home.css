@@ -822,6 +822,11 @@ div.steps {
   white-space: nowrap;
 }
 
+.steps pre > .copy-btn {
+  display: block;
+  margin: -0.35rem -0.4rem 0.45rem auto;
+}
+
 .copy-btn:hover {
   background: rgba(255, 255, 255, 0.22);
 }

@@ -211,7 +211,9 @@ Host readings use OS CPU counters and free RAM. Device budgets are operator-sele
 
 A shell job uses a temporary memory-backed directory unless you select a volume. A volume keeps files in `/work` across jobs. Only one shell job can run on that volume at a time. A persistent service can share those files. Hydra can lend idle service CPU to jobs and throttle them as demand returns. Service RAM stays reserved.
 
-From an enrolled operator device, send `POST /api/volumes` with `{"name":"build","device":"DEVICE_ID","disk":5}`. Use a real device ID and include the `X-Hydra: 1` header on each request. Wait for the returned volume ID to show `ready` in `GET /api/resources`, then send `POST /api/jobs` with `{"volume":"VOLUME_UUID","command":"echo hello > greeting","cpu":1,"ram":1}`, substituting that ID.
+The default node has 2 GiB of RAM and 4 GiB of disk budget. An idle Linux Actions runner reserves both GiB of RAM. Before trying a local job, use `hydra setup runner off` in the worker directory and wait for the slot to stop, or use another node with free capacity.
+
+From an enrolled operator device, send `POST /api/volumes` with `{"name":"build","device":"DEVICE_ID","disk":1}`. Use a real device ID and include the `X-Hydra: 1` header on each request. Wait for the returned volume ID to show `ready` in `GET /api/resources`, then send `POST /api/jobs` with `{"volume":"VOLUME_UUID","command":"echo hello > greeting","cpu":1,"ram":1}`, substituting that ID.
 
 Only run trusted commands. Regular jobs run as a non-root Linux user with no network, no host mounts and a read-only root filesystem. The default Docker image provides Node 22 and a shell inside the container. A dropped connection preserves the assignment until the same worker reconnects. Avoiding automatic replays prevents duplicate side effects. A workflow job ends as failed when it passes its [time limit](SYNTAX.md#time-limits), even if its worker never returns.
 
