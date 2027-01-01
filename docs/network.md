@@ -8,7 +8,7 @@ Choose one provider per hub. All its workers must use the same provider.
 | --- | --- | --- |
 | Tailscale (default) | Running daemon, enrolled node ID, untagged peer and expected numeric owner | [Standard setup](../README.md#start-on-one-computer) |
 | NetBird | Management connection and controller URL, local hub key, enrolled peer public key and IPv4 address | [NetBird](#netbird) |
-| Direct WireGuard (source build from `main`) | Dedicated OS interface with one private IPv4 address, local hub key, peer public key and unique private IPv4 `/32` `AllowedIPs` | [Direct WireGuard](#direct-wireguard) |
+| Direct WireGuard | Dedicated OS interface with one private IPv4 address, local hub key, peer public key and unique private IPv4 `/32` `AllowedIPs` | [Direct WireGuard](#direct-wireguard) |
 
 ## NetBird
 
@@ -26,9 +26,16 @@ The hub accepts remote NetBird peers in the connected state. A worker can initia
 
 Use this path if you already have a WireGuard tunnel between your machines. Hydra reads the public keys and addresses on that interface. You keep control of tunnel configuration, routes and firewall rules.
 
-**Build from source on both machines.** The v0.4.1 downloads and installers predate this feature. From the repository root on `main`, run `cargo install --locked --path native`. Check that `hydra setup --help` lists `wireguard`. See [build prerequisites and Linux relay setup](../README.md#build-for-a-mixed-fleet) for mixed fleets. Workers need a Linux Docker engine.
+**Install Hydra v0.4.2 or later on both machines.** Use the [public installers](../README.md#install-hydra) or [verified release downloads](../INSTALL.md#verify-a-manual-download) (`v0.4.1` predates direct WireGuard), and check that `hydra setup --help` lists `wireguard`. For mixed fleets serving managed clients, extract the matching client bundle’s `bin/` directory beside `config-hub.json` (or see [build prerequisites and Linux relay setup](../README.md#build-for-a-mixed-fleet) for source builds). Workers need a Linux Docker engine.
 
-**Platform coverage.** Linux is the tested setup. On macOS and Windows, check whether the local tunnel exposes the same interface name to the OS and to the WireGuard CLI. The Hydra account must be able to read the two public fields below without elevation. A VPN app alone may not expose them. If either check fails, use Tailscale or NetBird. Direct WireGuard has no live macOS or Windows validation yet.
+**Check access before enrolling.** The same interface name must work in the OS and the WireGuard CLI on that machine. Run the following as the account that will run Hydra. Replace `wg0` with the local interface and `wg` with your restricted reader if needed.
+
+```sh
+wg show wg0 public-key
+wg show wg0 allowed-ips
+```
+
+Compare the first result with the machine’s public key. The second must list one unique private IPv4 `/32` per peer. Hydra reads these fields throughout operation, so the commands must work without prompts after a restart. If you cannot provide this access safely, use Tailscale or NetBird.
 
 ### Requirements and host boundaries
 
@@ -75,9 +82,26 @@ HYDRA_USER ALL=(root) NOPASSWD: /usr/bin/wg show wg0 public-key, /usr/bin/wg sho
 
 Verify as `HYDRA_USER` that `/usr/local/bin/hydra-wg-read show wg0 public-key` and `/usr/local/bin/hydra-wg-read show wg0 allowed-ips` succeed without a password prompt, and that `/usr/local/bin/hydra-wg-read show wg0 private-key` fails. Use an absolute wrapper path for services. Start the tunnel before starting the hub or worker. For an outage, check both commands as the service account before restarting Hydra.
 
+### macOS and Windows
+
+**macOS.** With `wireguard-go`, use the actual `utun` device (for example, `utun3`). Check `ifconfig utun3` for the tunnel address. If the control socket requires root, adapt the [Linux wrapper](#linux-unprivileged-wg-wrapper) to the exact interface and trusted absolute path to `wg`. Both the wrapper and the `wg` executable authorized by `sudoers` must be root-controlled, including their parent directories. Do not grant passwordless execution of a Homebrew binary the Hydra account can replace. Recheck the name after a restart. A VPN app that hides the WireGuard control socket cannot supply these queries.
+
+If peers can open the dashboard but the Mac hosting it cannot, check `route -n get 10.8.0.1` using the Mac’s own tunnel address. In our test the Mac sent its own traffic into `utun`. Routing only its own address through loopback restored local access. Keep the worker’s address routed through the tunnel and verify it with `route -n get 10.8.0.2`.
+
+**Windows.** Find the adapter name with `Get-NetAdapter`. Use a name without spaces. Test both commands with `wg.exe` in an **unelevated** PowerShell session as the intended account. An administrator session can hide permission errors. If access is denied, an administrator can supply a trusted reader through `--cli`. Our test required a separate restricted reader. Hydra does not install one. Keep Hydra unprivileged and use another provider if you lack a suitable reader.
+
+**External reader contract.** Pass an absolute path to an executable (`.exe` on Windows). Hydra calls it directly with three arguments. Limit access to the Hydra account and the approved interface. Return live `wg` output on stdout without headings or diagnostics.
+
+| Arguments | Expected output |
+| --- | --- |
+| `show NAME public-key` | One base64 public key for the local interface |
+| `show NAME allowed-ips` | One line per peer with its public key, a tab and its IPv4 `/32` |
+
+On failure, return a nonzero exit status. Never serve stale results. The hub allows four seconds for both queries together.
+
 ### Enroll hub and peers
 
-The example uses the addresses above and the Linux wrapper. Substitute your tunnel addresses and actual local interface names. Omit `--cli /usr/local/bin/hydra-wg-read` wherever the Hydra account can already run the two read commands with `wg` on its PATH. Never copy private or preshared keys.
+The example uses the addresses above and the Linux wrapper. Substitute your tunnel addresses and actual local interface names. For unattended use, pass an absolute `--cli` path even when using `wg` directly. Omit the flag only if `wg` works on the service’s `PATH`. Never copy private or preshared keys.
 
 **On the hub**, start in an empty private directory. Replace `DEVICE_PUBLIC_KEY` with the public key you verified directly on the worker.
 
@@ -86,7 +110,7 @@ hydra setup hub --provider wireguard --interface wg0 --cli /usr/local/bin/hydra-
 hydra setup allow 10.8.0.2 --key 'DEVICE_PUBLIC_KEY'
 ```
 
-Review the new device’s budget and role in `config-hub.json`. Keep `devices.local.node` pinned to the hub’s public key. For a restricted manual worker set `"workerOnly": true` or `"inferenceOnly": true`. Then start `hydra hub`.
+Review the new device’s budget and role in `config-hub.json`. Keep `devices.local.node` pinned to the hub’s public key. For a restricted manual worker set `"workerOnly": true` or `"inferenceOnly": true`. Start the tunnel and reader first, then run `hydra hub` in the same directory as `config-hub.json`. Return to this directory for future `hydra setup allow` commands.
 
 **On the worker**, replace `HUB_PUBLIC_KEY` with the public key verified on the hub. Choose one method.
 
@@ -97,18 +121,20 @@ hydra setup join 10.8.0.1 --provider wireguard --interface wg0 --key 'HUB_PUBLIC
 hydra worker
 ```
 
-For automatic startup on an operator device, use the source-built client instead. Stage [matching binaries](../README.md#build-for-a-mixed-fleet) on the hub for any required Linux relay.
+For automatic startup on an operator device, install the managed client instead. Stage the [matching `v0.4.2`+ client bundle](../INSTALL.md#verify-a-manual-download) (or [source build](../README.md#build-for-a-mixed-fleet)) on the hub for any required Linux relay.
 
 ```sh
 hydra client install 10.8.0.1 --provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY' --cli /usr/local/bin/hydra-wg-read
 hydra client status
 ```
 
-Open the dashboard at `http://10.8.0.1:8787` on the hub and run the [two-command volume check](../README.md#start-on-one-computer). The hub checks the public key for each request. To revoke a worker, remove its device entry and restart the hub. Before rotating keys, stop the affected processes, back up the configuration and verify the replacement keys directly on each host. Update the tunnel and the corresponding Hydra pins together.
+Managed workers start through the user’s service manager. Windows uses an interactive, limited task. Check that the tunnel, reader and Docker are available to that user at startup. For a manual worker, run `hydra client status` with the hub IP and the same flags used for `setup join`.
+
+Open the dashboard at `http://10.8.0.1:8787` on the hub and run the [two-command volume check](../README.md#start-on-one-computer). The hub checks the public key for each request. To revoke a worker, remove its device entry and restart the hub. Before rotating keys, stop the affected processes, back up the configuration and verify the replacement keys directly on each host. Update the tunnel and the corresponding Hydra pins together. A managed client rejects a different interface, reader path or hub key on reinstall. Stop the login service and back up `~/.hydra/client/config-worker.json` (`%USERPROFILE%\.hydra\client\config-worker.json` on Windows). Update the verified `network.interface`, `network.cli` or `node` as needed before restarting and checking status.
 
 ## Limits
 
 - **One provider per hub.** Do not mix Tailscale, NetBird and direct WireGuard settings in the same hub or worker configuration.
 - **Tailscale-only features.** Tailscale Serve, Tailscale Funnel (`hydra setup webhook`, `hydra relay`) and the private dashboard alias (`hydra alias`) require Tailscale and are not available with NetBird or direct WireGuard.
 - **Cross-device native services (`100.64.0.0/10`).** Native cross-device service endpoints (`native://llama`) still require addresses in `100.64.0.0/10` (CGNAT). Direct WireGuard tunnels using other RFC 1918 ranges cannot serve cross-device native endpoints.
-- **Verification scope.** The [two-peer Linux test](verification.md#direct-wireguard-on-linux) uses a real kernel tunnel inside one disposable VM. Verify peer visibility, `AllowedIPs`, OS routes and firewall rules on your real network before relying on it.
+- **Verification scope.** See the [tested WireGuard configurations](verification.md#direct-wireguard-coverage). Confirm peer visibility, routes and firewall rules on your network.

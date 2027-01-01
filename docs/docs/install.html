@@ -24,7 +24,7 @@
 <button id="menu" aria-controls="sidebar" aria-expanded="false" aria-label="Browse guides"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 <a class="brand" href="../index.html"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 5v10q0 6 6 6h16q6 0 6-6V5M20 5v30M6 35v-8q0-6 6-6m22 14v-8q0-6-6-6"/></svg>Hydra</a>
 <a class="docs" href="index.html">Docs</a>
-<a class="version" href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">v0.4.1</a>
+<a class="version" href="https://github.com/minusxai/hydra/releases/tag/v0.4.2">v0.4.2</a>
 <button id="search" aria-label="Search docs" aria-keyshortcuts="/"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Search docs</span><kbd aria-hidden="true">/</kbd></button>
 <a class="github" href="https://github.com/minusxai/hydra">GitHub ↗</a>
 </div></header>
@@ -52,7 +52,7 @@
 <a href="development.html">Development and proofs</a>
 <a href="contributing.html">Contributing</a>
 <a href="release.html">Release process</a>
-<div class="mobile-links"><a href="https://github.com/minusxai/hydra">GitHub ↗</a><a href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">v0.4.1 ↗</a></div>
+<div class="mobile-links"><a href="https://github.com/minusxai/hydra">GitHub ↗</a><a href="https://github.com/minusxai/hydra/releases/tag/v0.4.2">v0.4.2 ↗</a></div>
 </nav>
 <main id="content" tabindex="-1">
 <div class="crumb">Operate</div>
@@ -65,16 +65,16 @@
 <p><strong>Windows x64</strong> (PowerShell)</p>
 <pre><code class="language-powershell">Invoke-RestMethod https://minusxai.github.io/hydra/install.ps1 | Invoke-Expression
 </code></pre>
-<p>Run <code>hydra --version</code> to check for <code>hydra 0.4.1</code>. The <a href="../install.sh">shell</a> and <a href="../install.ps1">PowerShell</a> installers check a pinned SHA-256 digest of the release manifest, then verify each archive and put the CLI in <code>~/.hydra/bin</code> for your user. No compiler or admin access is needed. In each new terminal, run <code>export PATH=&quot;$HOME/.hydra/bin:$PATH&quot;</code> or, in PowerShell, <code>$env:Path = &quot;$HOME\.hydra\bin;$env:Path&quot;</code>. You can also add that directory to your user PATH once. Direct WireGuard support is not in <code>v0.4.1</code> and requires a <a href="network.html#direct-wireguard">source build from <code>main</code></a>.</p>
+<p>Run <code>hydra --version</code> to check for <code>hydra 0.4.2</code>. The <a href="../install.sh">shell</a> and <a href="../install.ps1">PowerShell</a> installers check a pinned SHA-256 digest of the release manifest, then verify each archive and put the CLI in <code>~/.hydra/bin</code> for your user. No compiler or admin access is needed. In each new terminal, run <code>export PATH=&quot;$HOME/.hydra/bin:$PATH&quot;</code> or, in PowerShell, <code>$env:Path = &quot;$HOME\.hydra\bin;$env:Path&quot;</code>. You can also add that directory to your user PATH once.</p>
 <p>Upgrading? Follow the <a href="migration.html#upgrade-order">upgrade order</a> and stop running Hydra processes before reinstalling.</p>
-<p>Prefer a manual install? <a href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">Download the archive and checksums</a> and follow the <a href="install.html#verify-a-manual-download">verification instructions</a>. GitHub Actions signs the build provenance with Sigstore. The binaries lack Apple Developer ID and Windows Authenticode signatures. On macOS and Windows, the installers also stage the Linux relay beside the CLI for Docker jobs. On a Mac the installer uses the active Linux Docker engine’s architecture, falling back to the Mac’s own CPU. Windows assumes an x64 engine. For other configurations see <a href="install.html#linux-relay-and-windows-handling">manual relay setup</a>. <a href="install.html#add-a-device">Joining an existing hub</a> and starting background services are separate steps.</p>
+<p>Prefer a manual install? <a href="https://github.com/minusxai/hydra/releases/tag/v0.4.2">Download the archive and checksums</a> and follow the <a href="install.html#verify-a-manual-download">verification instructions</a>. GitHub Actions signs the build provenance with Sigstore. The binaries lack Apple Developer ID and Windows Authenticode signatures. On macOS and Windows, the installers also stage the Linux relay beside the CLI for Docker jobs. On a Mac the installer uses the active Linux Docker engine’s architecture, falling back to the Mac’s own CPU. Windows assumes an x64 engine. For other configurations see <a href="install.html#linux-relay-and-windows-handling">manual relay setup</a>. <a href="install.html#add-a-device">Joining an existing hub</a> and starting background services are separate steps.</p>
 <h2 id="add-a-device">Join an existing hub</h2>
 <p>The installer, worker and service manager commands use the same Hydra executable. No host Node.js or npm installation is required. Only approve devices you trust to run commands and administer the fleet.</p>
 <p>Hydra verifies peer identity against pinned provider identities rather than trusting raw IP addresses alone. One hub uses one provider (<a href="network.html">private network enrollment</a>):</p>
 <ul>
 <li><strong>Tailscale (default)</strong> — untagged devices signed in to the same Tailscale account, pinned by node ID (steps below).</li>
 <li><strong>NetBird</strong> — WireGuard public-key and management-server pinning. Follow the <a href="network.html#netbird">NetBird enrollment guide</a>, then pass <code>--provider netbird --key 'HUB_PUBLIC_KEY'</code> to <code>hydra client install</code>.</li>
-<li><strong>Direct WireGuard</strong> (source build from <code>main</code>, not in <code>v0.4.1</code>) — pinned peer public keys on an existing dedicated OS WireGuard interface with unique private IPv4 <code>/32</code> <code>AllowedIPs</code> and strict host firewalling. Follow the <a href="network.html#direct-wireguard">Direct WireGuard guide</a>, then pass <code>--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY'</code> (plus <code>--cli PATH</code> if needed) to <code>hydra client install</code>.</li>
+<li><strong>Direct WireGuard</strong> — pinned peer public keys on an existing dedicated OS WireGuard interface with unique private IPv4 <code>/32</code> <code>AllowedIPs</code> and strict host firewalling. Follow the <a href="network.html#direct-wireguard">Direct WireGuard guide</a>, then pass <code>--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY'</code> (plus <code>--cli PATH</code> if needed) to <code>hydra client install</code>.</li>
 </ul>
 <h2 id="enroll-a-device-tailscale">Enroll a device (Tailscale)</h2>
 <ol>
@@ -90,7 +90,7 @@ chmod 700 hydra &amp;&amp;
 <p>On Windows x64, use PowerShell with <code>curl.exe</code> in a fresh directory. The exit check prevents running an incomplete download.</p>
 <pre><code class="language-powershell">curl.exe -fsSL --max-redirs 0 http://HUB_IP:8787/hydra-client/win32-x64 -o hydra.exe; if ($LASTEXITCODE -eq 0) { .\hydra.exe client install HUB_IP }
 </code></pre>
-<p>For NetBird hubs, append <code>--provider netbird --key 'HUB_PUBLIC_KEY'</code> to <code>client install</code> after verifying the hub’s address and public key out of band. For direct WireGuard hubs (source build from <code>main</code>, not in <code>v0.4.1</code>), append <code>--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY'</code> (plus <code>--cli PATH</code> if using a nonstandard <code>wg</code> path or Linux wrapper) after verifying the hub’s tunnel address and public key out of band.</p>
+<p>For NetBird hubs, append <code>--provider netbird --key 'HUB_PUBLIC_KEY'</code> to <code>client install</code> after verifying the hub’s address and public key out of band. For direct WireGuard hubs, append <code>--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY'</code> (plus <code>--cli PATH</code> if using a nonstandard <code>wg</code> path or Linux wrapper) after verifying the hub’s tunnel address and public key out of band.</p>
 <p>The download targets are <code>darwin-arm64</code>, <code>darwin-x64</code>, <code>win32-x64</code>, <code>linux-x64</code> and <code>linux-arm64</code>. The hub operator stages built executables in <code>bin/TARGET/hydra</code> (<code>hydra.exe</code> on Windows) in the hub directory using <code>scripts/pack-client.sh [DEST_DIR]</code>. See <a href="fleet.html#build-for-a-mixed-fleet">build instructions</a>.</p>
 <p>Wait for <strong>online</strong> and check the device name and capacity in the dashboard. To verify persistence, create a small volume there. When it is ready, run <code>echo hello &gt; greeting</code>, then run <code>cat greeting</code> in a second job on the same volume. Remove the test volume when done.</p>
 <h2 id="linux-relay-and-windows-handling">Linux relay and Windows handling</h2>
@@ -115,7 +115,7 @@ chmod 700 hydra &amp;&amp;
 <li><strong>Linux</strong> — <code>${XDG_CONFIG_HOME:-~/.config}/systemd/user/hydra-client.service</code>. For headless hosts that must keep running without an active login session, enable lingering once with <code>loginctl enable-linger &quot;$USER&quot;</code>.</li>
 <li><strong>Windows</strong> — Task Scheduler task <code>\Hydra Client &lt;UserSID&gt;</code>.</li>
 </ul>
-<p>The worker retries after network outages. No public listener or GitHub credentials are needed for basic operation. The installer resolves <code>tailscale</code> or <code>netbird</code> from <code>PATH</code> or standard OS install locations (<code>/Applications/Tailscale.app/Contents/MacOS</code> on macOS, <code>Program Files\Tailscale</code> on Windows); <code>hydra setup</code> expects the network CLI on <code>PATH</code> unless <code>--cli PATH</code> is passed. For direct WireGuard on Linux where <code>wg</code> needs privileges, never run Hydra as root or with <code>CAP_NET_ADMIN</code>; pass <code>--cli PATH</code> pointing to a <a href="network.html#linux-unprivileged-wg-wrapper">narrowly restricted root-owned wrapper</a>. Login services often start with a minimal <code>PATH</code>, so if you enable GitHub watch or Actions runners, make sure <code>gh</code> is reachable in the login service environment (not only in an interactive shell).</p>
+<p>The worker retries after network outages. No public listener or GitHub credentials are needed for basic operation. The installer resolves <code>tailscale</code> or <code>netbird</code> from <code>PATH</code> or standard OS install locations (<code>/Applications/Tailscale.app/Contents/MacOS</code> on macOS, <code>Program Files\Tailscale</code> on Windows); <code>hydra setup</code> expects the network CLI on <code>PATH</code> unless <code>--cli PATH</code> is passed. For direct WireGuard, <a href="network.html#direct-wireguard">check the local reader on each machine</a> before installing. On Linux where <code>wg</code> needs privileges, never run Hydra as root or with <code>CAP_NET_ADMIN</code>; pass <code>--cli PATH</code> pointing to a <a href="network.html#linux-unprivileged-wg-wrapper">narrowly restricted root-owned wrapper</a>. Login services often start with a minimal <code>PATH</code>, so if you enable GitHub watch or Actions runners, make sure <code>gh</code> is reachable in the login service environment (not only in an interactive shell).</p>
 <h2 id="check-update-backups-and-rollback">Check, update, backups and rollback</h2>
 <h3 id="status">Status</h3>
 <ul>
@@ -136,7 +136,7 @@ chmod 700 hydra &amp;&amp;
 <h3 id="manual-rollback-and-recovery">Manual rollback and recovery</h3>
 <ul>
 <li><strong>Interrupted client upgrade.</strong> If a crash leaves <code>~/.hydra/client/previous</code> or a stale <code>install.lock</code>, <code>client install</code> refuses to proceed until inspected. Stop the login service, confirm no <code>hydra worker</code> process is running, restore <code>previous/</code> to <code>current/</code> (or delete <code>previous/</code> if <code>current/</code> is verified working), remove the stale <code>install.lock</code>, and restart the login service.</li>
-<li><strong>Roll back a worker.</strong> Drain jobs, keep <code>config-worker.json</code> and <code>data/</code>, and either run <code>client install</code> using the previous compatible binary (a WireGuard-capable source build for direct WireGuard, with <code>--provider netbird --key 'HUB_PUBLIC_KEY'</code> on NetBird, or <code>--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY' [--cli PATH]</code> on direct WireGuard) or stop the login service, replace <code>current/hydra</code> (and <code>current/hydra-relay-linux</code> on macOS/Windows) from backup, and restart the service.</li>
+<li><strong>Roll back a worker.</strong> Drain jobs, keep <code>config-worker.json</code> and <code>data/</code>, and either run <code>client install</code> using the previous compatible binary (<code>v0.4.2</code> or later for direct WireGuard, with <code>--provider netbird --key 'HUB_PUBLIC_KEY'</code> on NetBird, or <code>--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY' [--cli PATH]</code> on direct WireGuard) or stop the login service, replace <code>current/hydra</code> (and <code>current/hydra-relay-linux</code> on macOS/Windows) from backup, and restart the service.</li>
 <li><strong>Roll back a hub.</strong> Stop workers and the hub, restore the previous hub binary, staged <code>bin/</code>, <code>config-hub.json</code>, and the <strong>matching pre-upgrade SQLite database backup</strong> (an older hub cannot read a newer checkpoint format). Roll workers back to the same release before reconnecting.</li>
 </ul>
 <h3 id="uninstall-and-revoke">Uninstall and revoke</h3>
@@ -187,25 +187,25 @@ chmod 700 hydra &amp;&amp;
 </ul>
 <p>This allows jobs, model services and volumes on the pinned peer while restricting its direct hub connection to worker reports only. Dashboard access follows the private alias policy (Tailscale only). Repository checkout requires a separate grant. Verify Docker and the runtime image before enabling the device. Install the matching worker release (including <code>hydra-relay-linux</code> on macOS/Windows), remove <code>inferenceOnly</code> from <code>config-worker.json</code>, and set <code>docker</code> and <code>args</code> to the local Docker executable and argument array. Keep existing model settings. Restart the hub and worker, then check the architecture and test a volume.</p>
 <h2 id="verify-a-manual-download">Verify a manual download</h2>
-<p>Open <a href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">Hydra v0.4.1</a>. Save <code>SHA256SUMS.txt</code> and the <a href="release.html#validate-without-publishing">archive for your OS and CPU</a> in a new directory. Check the exact filename before extracting. Verify the checksum list against the digest in a trusted copy of these instructions. The installers do this automatically.</p>
-<p>GitHub Actions signs the build provenance with Sigstore. To check which workflow built your archive, use an authenticated GitHub CLI and replace the filename below with yours. This verifies the release workflow, tag and exact source commit. For all seven files, run <code>scripts/verify-release.sh v0.4.1</code> in a trusted checkout. See <a href="release.html#verify-and-promote">release verification</a>. Apple Developer ID, notarization and Windows Authenticode are separate and are not included.</p>
-<pre><code class="language-sh">gh attestation verify hydra-v0.4.1-darwin-arm64.tar.gz --repo minusxai/hydra --deny-self-hosted-runners --signer-workflow minusxai/hydra/.github/workflows/release.yml --source-ref refs/tags/v0.4.1 --source-digest 721647e2aa2ae5c196f3adc79869eef7b12b0aa7
+<p>Open <a href="https://github.com/minusxai/hydra/releases/tag/v0.4.2">Hydra v0.4.2</a>. Save <code>SHA256SUMS.txt</code> and the <a href="release.html#validate-without-publishing">archive for your OS and CPU</a> in a new directory. Check the exact filename before extracting. Verify the checksum list against the digest in a trusted copy of these instructions. The installers do this automatically.</p>
+<p>GitHub Actions signs the build provenance with Sigstore. To check which workflow built your archive, use an authenticated GitHub CLI and replace the filename below with yours. This verifies the release workflow, tag and exact source commit. For all seven files, run <code>scripts/verify-release.sh v0.4.2</code> in a trusted checkout. See <a href="release.html#verify-and-promote">release verification</a>. Apple Developer ID, notarization and Windows Authenticode are separate and are not included.</p>
+<pre><code class="language-sh">gh attestation verify hydra-v0.4.2-darwin-arm64.tar.gz --repo minusxai/hydra --deny-self-hosted-runners --signer-workflow minusxai/hydra/.github/workflows/release.yml --source-ref refs/tags/v0.4.2 --source-digest 51c071a1b89579aee172c72f94636583cd79b514
 </code></pre>
 <p>On macOS or Linux, substitute your archive name. Use <code>sha256sum</code> in place of <code>shasum -a 256</code> on Linux if needed.</p>
-<pre><code class="language-sh">file=hydra-v0.4.1-darwin-arm64.tar.gz
-printf '%s  SHA256SUMS.txt\n' 3bbf8cf83a5d6f9536b8d25949225ced6cf2cf1d16f0147d366fa1a54e407a1c | shasum -a 256 -c - &amp;&amp;
+<pre><code class="language-sh">file=hydra-v0.4.2-darwin-arm64.tar.gz
+printf '%s  SHA256SUMS.txt\n' 4bdd63be6d3628f85c1ab8f465de054a32f4b27dd6b54a7520e7fa374ea69abf | shasum -a 256 -c - &amp;&amp;
   awk -v name=&quot;$file&quot; '$2 == name' SHA256SUMS.txt | shasum -a 256 -c - &amp;&amp;
   tar -xzf &quot;$file&quot; &amp;&amp; ./hydra --version
 </code></pre>
 <p>On Windows x64, use PowerShell.</p>
-<pre><code class="language-powershell">$file = 'hydra-v0.4.1-win32-x64.zip'
-if ((Get-FileHash SHA256SUMS.txt).Hash -ne '3bbf8cf83a5d6f9536b8d25949225ced6cf2cf1d16f0147d366fa1a54e407a1c') { throw 'Unexpected checksum list' }
+<pre><code class="language-powershell">$file = 'hydra-v0.4.2-win32-x64.zip'
+if ((Get-FileHash SHA256SUMS.txt).Hash -ne '4bdd63be6d3628f85c1ab8f465de054a32f4b27dd6b54a7520e7fa374ea69abf') { throw 'Unexpected checksum list' }
 $hash = (Get-FileHash -Algorithm SHA256 $file).Hash
 if ((Get-Content SHA256SUMS.txt) -notcontains &quot;$hash  $file&quot;) { throw 'Checksum mismatch' }
 Expand-Archive $file -DestinationPath .\hydra-release
 .\hydra-release\hydra.exe --version
 </code></pre>
-<p>For a hub serving managed clients, verify <code>hydra-v0.4.1-client-bundle.tar.gz</code> the same way. Extract it into an empty directory with <code>tar -xzf hydra-v0.4.1-client-bundle.tar.gz</code>. Copy its <code>bin/</code> directory beside <code>config-hub.json</code>. The bundle contains all five executables and the MIT license. For a manual macOS or Windows worker, see the <a href="install.html#linux-relay-and-windows-handling">Linux relay requirements</a>. Follow the <a href="migration.html#upgrade-order">upgrade order</a> before replacing a running installation.</p>
+<p>For a hub serving managed clients, verify <code>hydra-v0.4.2-client-bundle.tar.gz</code> the same way. Extract it into an empty directory with <code>tar -xzf hydra-v0.4.2-client-bundle.tar.gz</code>. Copy its <code>bin/</code> directory beside <code>config-hub.json</code>. The bundle contains all five executables and the MIT license. For a manual macOS or Windows worker, see the <a href="install.html#linux-relay-and-windows-handling">Linux relay requirements</a>. Follow the <a href="migration.html#upgrade-order">upgrade order</a> before replacing a running installation.</p>
 
 </article>
 <div class="foot"><a href="https://github.com/minusxai/hydra/blob/main/INSTALL.md">View source ↗</a><a href="https://github.com/minusxai/hydra/issues">Report a docs issue ↗</a></div>

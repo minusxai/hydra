@@ -24,7 +24,7 @@
 <button id="menu" aria-controls="sidebar" aria-expanded="false" aria-label="Browse guides"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 <a class="brand" href="../index.html"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 5v10q0 6 6 6h16q6 0 6-6V5M20 5v30M6 35v-8q0-6 6-6m22 14v-8q0-6-6-6"/></svg>Hydra</a>
 <a class="docs" href="index.html">Docs</a>
-<a class="version" href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">v0.4.1</a>
+<a class="version" href="https://github.com/minusxai/hydra/releases/tag/v0.4.2">v0.4.2</a>
 <button id="search" aria-label="Search docs" aria-keyshortcuts="/"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Search docs</span><kbd aria-hidden="true">/</kbd></button>
 <a class="github" href="https://github.com/minusxai/hydra">GitHub ↗</a>
 </div></header>
@@ -52,7 +52,7 @@
 <a href="development.html">Development and proofs</a>
 <a href="contributing.html">Contributing</a>
 <a href="release.html">Release process</a>
-<div class="mobile-links"><a href="https://github.com/minusxai/hydra">GitHub ↗</a><a href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">v0.4.1 ↗</a></div>
+<div class="mobile-links"><a href="https://github.com/minusxai/hydra">GitHub ↗</a><a href="https://github.com/minusxai/hydra/releases/tag/v0.4.2">v0.4.2 ↗</a></div>
 </nav>
 <main id="content" tabindex="-1">
 <div class="crumb">Operate</div>
@@ -61,7 +61,7 @@
 <p>Use this guide to diagnose queued GitHub Actions runners, host vs workflow OS mismatches, Docker and relay errors, credential failures, installation issues, VPN identity checks, resource limits and crash recovery.</p>
 <p>Start with a quick baseline on the affected machine:</p>
 <pre><code class="language-sh">hydra --version
-hydra client status            # packaged client; use `hydra client status HUB_IP` for a manual Tailscale worker (NetBird / direct WireGuard manual workers: check the dashboard)
+hydra client status            # managed client
 docker info --format '{{.OSType}} {{.Architecture}} {{.NCPU}} {{.MemTotal}}'
 </code></pre>
 <p>On a packaged install, run <code>client</code> and <code>setup</code> commands with <code>~/.hydra/client/current/hydra</code> (macOS/Linux) or <code>&amp; &quot;$HOME/.hydra/client/current/hydra.exe&quot;</code> (Windows PowerShell). Also check the device card and <strong>Setup</strong> panel in the hub dashboard for the exact error reported by the worker.</p>
@@ -231,9 +231,11 @@ In Windows PowerShell:<pre><code class="language-powershell">$env:Path = &quot;$
 </li>
 <li><strong>Direct WireGuard enrollment, permission or routing failures.</strong>
 <ul>
-<li>Direct WireGuard requires a <a href="fleet.html#build-for-a-mixed-fleet">source build from <code>main</code></a> (it is not in <code>v0.4.1</code>).</li>
+<li>Direct WireGuard requires Hydra <code>v0.4.2</code> or later (check <code>hydra --version</code>; <code>v0.4.1</code> predates direct WireGuard).</li>
 <li>Pass <code>--provider wireguard --interface wg0 [--cli PATH]</code> to <code>hydra setup hub</code>, <code>--key 'DEVICE_PUBLIC_KEY'</code> to <code>hydra setup allow</code>, and <code>--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY' [--cli PATH]</code> to <code>hydra setup join</code> and <code>hydra client install</code>.</li>
 <li>Confirm the dedicated WireGuard interface is up with <strong>exactly one</strong> private or <code>100.64.0.0/10</code> IPv4 address (not shared with another local interface), each peer has <strong>exactly one unique private IPv4 <code>/32</code></strong> in <code>AllowedIPs</code> (no <code>/24</code>, <code>/16</code>, <code>0.0.0.0/0</code> or duplicate keys/IPs), and OS routing directs each peer IP through that interface.</li>
+<li>For a manual worker use <code>hydra client status HUB_IP</code> with the same provider, interface, key and reader flags as <code>setup join</code>.</li>
+<li>On macOS or Windows, <a href="network.html#macos-and-windows">check the local interface and reader</a> as the Hydra account. On macOS, check the route to the hub’s own tunnel address if only local dashboard access fails.</li>
 <li>On Linux, if <code>wg show NAME public-key</code> or <code>wg show NAME allowed-ips</code> fails with a permission error, <strong>never</strong> run <code>hydra</code> as <code>root</code> or grant it <code>CAP_NET_ADMIN</code>; install the <a href="network.html#linux-unprivileged-wg-wrapper">narrowly restricted root-owned wrapper and exact <code>sudoers</code> rule</a> and pass <code>--cli PATH</code>.</li>
 <li>Never set Tailscale numeric owner fields (<code>owner</code>, <code>workerOwner</code>, <code>inferenceOwner</code>) or <code>managementUrl</code> in a direct WireGuard hub config; use <code>&quot;workerOnly&quot;: true</code> or <code>&quot;inferenceOnly&quot;: true</code> instead, and keep <code>devices.local.node</code> pinned to the hub’s public key.</li>
 </ul>

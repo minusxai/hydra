@@ -6,7 +6,7 @@ Start with a quick baseline on the affected machine:
 
 ```sh
 hydra --version
-hydra client status            # packaged client; use `hydra client status HUB_IP` for a manual Tailscale worker (NetBird / direct WireGuard manual workers: check the dashboard)
+hydra client status            # managed client
 docker info --format '{{.OSType}} {{.Architecture}} {{.NCPU}} {{.MemTotal}}'
 ```
 
@@ -122,9 +122,11 @@ A worker’s **host OS** and a GitHub runner’s **workflow OS** (`--os`) are in
   - If `NetBird hub key or IP changed` or management URL drift occurs, verify the new key/URL out of band before updating pins in `config-hub.json` and `config-worker.json`.
   - Never set Tailscale numeric owner fields (`owner`, `workerOwner`, `inferenceOwner`) in a NetBird hub config; use `"workerOnly": true` or `"inferenceOnly": true` instead ([Private network enrollment](network.md#netbird)).
 - **Direct WireGuard enrollment, permission or routing failures.**
-  - Direct WireGuard requires a [source build from `main`](../README.md#build-for-a-mixed-fleet) (it is not in `v0.4.1`).
+  - Direct WireGuard requires Hydra `v0.4.2` or later (check `hydra --version`; `v0.4.1` predates direct WireGuard).
   - Pass `--provider wireguard --interface wg0 [--cli PATH]` to `hydra setup hub`, `--key 'DEVICE_PUBLIC_KEY'` to `hydra setup allow`, and `--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY' [--cli PATH]` to `hydra setup join` and `hydra client install`.
   - Confirm the dedicated WireGuard interface is up with **exactly one** private or `100.64.0.0/10` IPv4 address (not shared with another local interface), each peer has **exactly one unique private IPv4 `/32`** in `AllowedIPs` (no `/24`, `/16`, `0.0.0.0/0` or duplicate keys/IPs), and OS routing directs each peer IP through that interface.
+  - For a manual worker use `hydra client status HUB_IP` with the same provider, interface, key and reader flags as `setup join`.
+  - On macOS or Windows, [check the local interface and reader](network.md#macos-and-windows) as the Hydra account. On macOS, check the route to the hub’s own tunnel address if only local dashboard access fails.
   - On Linux, if `wg show NAME public-key` or `wg show NAME allowed-ips` fails with a permission error, **never** run `hydra` as `root` or grant it `CAP_NET_ADMIN`; install the [narrowly restricted root-owned wrapper and exact `sudoers` rule](network.md#linux-unprivileged-wg-wrapper) and pass `--cli PATH`.
   - Never set Tailscale numeric owner fields (`owner`, `workerOwner`, `inferenceOwner`) or `managementUrl` in a direct WireGuard hub config; use `"workerOnly": true` or `"inferenceOnly": true` instead, and keep `devices.local.node` pinned to the hub’s public key.
 - **Firewall blocks hub or cross-device services.**

@@ -24,7 +24,7 @@
 <button id="menu" aria-controls="sidebar" aria-expanded="false" aria-label="Browse guides"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 <a class="brand" href="../index.html"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 5v10q0 6 6 6h16q6 0 6-6V5M20 5v30M6 35v-8q0-6 6-6m22 14v-8q0-6-6-6"/></svg>Hydra</a>
 <a class="docs" href="index.html">Docs</a>
-<a class="version" href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">v0.4.1</a>
+<a class="version" href="https://github.com/minusxai/hydra/releases/tag/v0.4.2">v0.4.2</a>
 <button id="search" aria-label="Search docs" aria-keyshortcuts="/"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Search docs</span><kbd aria-hidden="true">/</kbd></button>
 <a class="github" href="https://github.com/minusxai/hydra">GitHub ↗</a>
 </div></header>
@@ -52,7 +52,7 @@
 <a href="development.html">Development and proofs</a>
 <a href="contributing.html">Contributing</a>
 <a href="release.html">Release process</a>
-<div class="mobile-links"><a href="https://github.com/minusxai/hydra">GitHub ↗</a><a href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">v0.4.1 ↗</a></div>
+<div class="mobile-links"><a href="https://github.com/minusxai/hydra">GitHub ↗</a><a href="https://github.com/minusxai/hydra/releases/tag/v0.4.2">v0.4.2 ↗</a></div>
 </nav>
 <main id="content" tabindex="-1">
 <div class="crumb">Understand Hydra</div>
@@ -60,8 +60,9 @@
 <article>
 <p>Use this matrix to distinguish tests that run on every change from checks that need hardware, disposable projects or authenticated peers. The original rehearsal below references pre-publication builds from private history. The public repository starts with a fresh snapshot. Check <a href="https://github.com/minusxai/hydra/actions">current CI results</a> for the commit you plan to install.</p>
 <h2 id="public-downloads">Public downloads</h2>
-<p>The <a href="https://github.com/minusxai/hydra/actions/runs/53140626623">v0.4.1 release workflow</a> built and ran all five targets. We downloaded the <a href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">immutable release</a> and verified the Sigstore provenance for five binaries, six archives and the checksum list against the tagged commit. Each standalone binary and license matched its copy in the client bundle. <a href="install.html#verify-a-manual-download">Verify a download</a>.</p>
+<p>The <a href="https://github.com/minusxai/hydra/actions/runs/53154445622">v0.4.2 release workflow</a> built and ran all five targets. We downloaded the <a href="https://github.com/minusxai/hydra/releases/tag/v0.4.2">immutable release</a> and verified the Sigstore provenance for five binaries, six archives and the checksum list against the tagged commit. Each standalone binary and license matched its copy in the client bundle. <a href="install.html#verify-a-manual-download">Verify a download</a>.</p>
 <h2 id="earlier-builds">Earlier builds</h2>
+<p>The <a href="https://github.com/minusxai/hydra/actions/runs/53140626623">v0.4.1 release workflow</a> built and ran all five targets. We downloaded the <a href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">immutable release</a> and verified the Sigstore provenance for five binaries, six archives and the checksum list against the tagged commit. Each standalone binary and license matched its copy in the client bundle.</p>
 <p>The <a href="https://github.com/minusxai/hydra/actions/runs/53077445978">v0.4.0 release build</a> ran all five targets. All six published archives matched their checksums and contained the MIT license. The standalone executables matched the client bundle. The live installers delivered matching files on Apple Silicon, both Linux architectures, Windows PowerShell 5.1, PowerShell 7 and x64 Ubuntu under WSL. Intel macOS ran natively in CI and under Rosetta locally. This release is unsigned.</p>
 <p>On the released binaries, GitHub assigned a native Windows job that compiled and ran C# and an Apple Silicon Tart job that compiled and ran C using the macOS SDK. Both finished successfully when registration was disabled during execution. No runner registrations remained afterward.</p>
 <p>The downloaded Apple Silicon build ran a private GitHub change through Docker, registered a single-use Linux Actions runner over Tailscale and recovered a GitHub-hosted job after a hub restart. The change and hosted tests used local network identity fixtures with real GitHub requests. The same build passed Docker crash recovery, volume reuse, T3 pairing, Pi RPC, persistent PostgreSQL and shared on-demand PostgreSQL cleanup.</p>
@@ -297,8 +298,8 @@ cargo test --locked --manifest-path native/Cargo.toml --test network restore_wor
 </tr>
 <tr>
 <td>Direct WireGuard</td>
-<td>Source build only. Two Linux namespaces in one disposable VM exchanged real tunnel traffic. The hub and worker ran Docker jobs, verified volume readback, rejected an unapproved key at the same IP and recovered after revocation and re-enrollment.</td>
-<td><a href="verification.html#direct-wireguard-on-linux">Repeat the Linux test</a> or <a href="network.html#direct-wireguard">enroll two machines</a>.</td>
+<td>Linux peers in CI and native macOS and Windows hubs in separate manual checks.</td>
+<td><a href="verification.html#direct-wireguard-coverage">See the tested configurations</a> or <a href="network.html#direct-wireguard">enroll two machines</a>.</td>
 </tr>
 <tr>
 <td>Native process</td>
@@ -337,13 +338,42 @@ cargo test --locked --manifest-path native/Cargo.toml --test network restore_wor
 </tr>
 </tbody>
 </table>
+<h3 id="direct-wireguard-coverage">Direct WireGuard coverage</h3>
+<p>We tested v0.4.2 with a Linux Docker worker in each of these configurations. Each pair used a real tunnel on one physical machine. The manual checks require additional OS setup and run separately from CI.</p>
+<table>
+<thead>
+<tr>
+<th>Hub</th>
+<th>Worker</th>
+<th>How the hub reads WireGuard</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linux network namespace</td>
+<td>Second Linux namespace in the same VM</td>
+<td>Kernel WireGuard and <code>wg</code> in the disposable test VM</td>
+</tr>
+<tr>
+<td>Apple Silicon macOS guest</td>
+<td>Separate Linux ARM64 VM</td>
+<td><code>wireguard-go</code> on <code>utun</code> and a restricted read wrapper</td>
+</tr>
+<tr>
+<td>Native Windows x64</td>
+<td>Linux x64 under WSL2</td>
+<td>WireGuard for Windows and an external reader limited to two public queries</td>
+</tr>
+</tbody>
+</table>
+<p>Each pair ran two jobs on the same volume, verified the saved file and deleted the volume. Replacing the approved key at the same address denied access. After revocation and re-enrollment another job succeeded. See <a href="network.html#macos-and-windows">host requirements</a> before using a desktop VPN client.</p>
 <h3 id="direct-wireguard-on-linux">Direct WireGuard on Linux</h3>
 <p>The <a href="https://github.com/minusxai/hydra/blob/main/test/wireguard.py">tunnel test</a> needs a <strong>disposable Linux VM</strong> with kernel WireGuard, <code>wireguard-tools</code>, <code>iproute2</code>, Python 3, curl and Docker. Run it with a trusted Linux binary built from this checkout. The test uses root inside the VM to create two temporary network namespaces, keys, interfaces and a private link. Run production Hydra as an unprivileged account using the <a href="network.html#linux-unprivileged-wg-wrapper">read-only wrapper</a>.</p>
 <pre><code class="language-sh">cargo build --locked --manifest-path native/Cargo.toml
 docker pull node:22.23.4-bookworm-slim
 sudo python3 test/wireguard.py native/target/debug/hydra
 </code></pre>
-<p>The test deliberately makes the live peer table invalid and expects HTTP 503, then restores it. Key substitution and removal from the hub configuration must each return 403. A successful job after re-enrollment confirms recovery. This covers a real tunnel on one kernel. It does not cover two physical hosts, macOS or Windows tunnels, or the v0.4.1 release binaries.</p>
+<p>The test deliberately makes the live peer table invalid and expects HTTP 503, then restores it. Key substitution and removal from the hub configuration must each return 403. A successful job after re-enrollment confirms recovery.</p>
 <h2 id="scope">Scope</h2>
 <p>These results cover trusted workloads on enrolled machines. Keep <a href="security.html">the trust model</a> and <a href="migration.html">upgrade order</a> in mind. Provider outages, a missing toolchain or queued jobs count as unverified coverage. Do not publish a release based on a queued run.</p>
 

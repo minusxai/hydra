@@ -4,9 +4,11 @@ Use this matrix to distinguish tests that run on every change from checks that n
 
 ## Public downloads
 
-The [v0.4.1 release workflow](https://github.com/minusxai/hydra/actions/runs/53140626623) built and ran all five targets. We downloaded the [immutable release](https://github.com/minusxai/hydra/releases/tag/v0.4.1) and verified the Sigstore provenance for five binaries, six archives and the checksum list against the tagged commit. Each standalone binary and license matched its copy in the client bundle. [Verify a download](../INSTALL.md#verify-a-manual-download).
+The [v0.4.2 release workflow](https://github.com/minusxai/hydra/actions/runs/53154445622) built and ran all five targets. We downloaded the [immutable release](https://github.com/minusxai/hydra/releases/tag/v0.4.2) and verified the Sigstore provenance for five binaries, six archives and the checksum list against the tagged commit. Each standalone binary and license matched its copy in the client bundle. [Verify a download](../INSTALL.md#verify-a-manual-download).
 
 ## Earlier builds
+
+The [v0.4.1 release workflow](https://github.com/minusxai/hydra/actions/runs/53140626623) built and ran all five targets. We downloaded the [immutable release](https://github.com/minusxai/hydra/releases/tag/v0.4.1) and verified the Sigstore provenance for five binaries, six archives and the checksum list against the tagged commit. Each standalone binary and license matched its copy in the client bundle.
 
 The [v0.4.0 release build](https://github.com/minusxai/hydra/actions/runs/53077445978) ran all five targets. All six published archives matched their checksums and contained the MIT license. The standalone executables matched the client bundle. The live installers delivered matching files on Apple Silicon, both Linux architectures, Windows PowerShell 5.1, PowerShell 7 and x64 Ubuntu under WSL. Intel macOS ran natively in CI and under Rosetta locally. This release is unsigned.
 
@@ -128,7 +130,7 @@ Use a disposable hub and a signed-in Windows test account with no other Hydra lo
 | --- | --- | --- |
 | Tailscale | Earlier live check across two computers covered approval, assignment, persistent file, readback and volume deletion. On `b6e33b6` and `859fcfd`, CLI setup, worker execution and restart checks used loopback Tailscale identity fixtures. | [Start a hub and approve a worker](../README.md#start-on-one-computer). Use separate test directories. |
 | NetBird | A live check on `f91e69b` used a self-hosted controller and two enrolled Linux peers, real CLI identity, hub, worker and job. On `b6e33b6` and `859fcfd`, CLI setup, fail-closed startup, worker execution and identity revocation/recovery checks used loopback NetBird identity fixtures. | [Enroll both peers](network.md#netbird), then repeat the same file check. |
-| Direct WireGuard | Source build only. Two Linux namespaces in one disposable VM exchanged real tunnel traffic. The hub and worker ran Docker jobs, verified volume readback, rejected an unapproved key at the same IP and recovered after revocation and re-enrollment. | [Repeat the Linux test](#direct-wireguard-on-linux) or [enroll two machines](network.md#direct-wireguard). |
+| Direct WireGuard | Linux peers in CI and native macOS and Windows hubs in separate manual checks. | [See the tested configurations](#direct-wireguard-coverage) or [enroll two machines](network.md#direct-wireguard). |
 | Native process | A worker with no usable container engine ran a locally approved profile and the hub rejected a name in place of the approved ID in the `859fcfd` network suite and black-box worker E2E check (using Tailscale and NetBird identity fixtures). | Run the default [network tests](../native/tests/network.rs). |
 | Tart | On `f91e69b`, a pinned macOS 26.6.2 base booted on Apple Silicon. A second guest ran a scheduled shell job, returned output and was removed. No Xcode or SDK installation was exercised. | Run the [Apple Silicon guest test](architecture.md#how-we-test-the-abstractions). |
 | Applications | On `859fcfd`, the downloaded macOS ARM64 hub and worker ran persistent T3, Pi and PostgreSQL. Checks covered shutdown, database persistence and [pairing](../native/tests/applications.rs). The hub checked the request origin, kept the T3 token out of the overview and disabled caching. Hosted and local Docker tests also shared on-demand PostgreSQL between two jobs. The second still read a row after the first was cancelled. Cancelling the last job removed the database and restored the budget. | Run the [application and Docker tests](architecture.md#how-we-test-the-abstractions). No external AI account is needed. |
@@ -136,6 +138,18 @@ Use a disposable hub and a signed-in Windows test account with no other Hydra lo
 | GitHub CI | On earlier builds, read-only Actions history scheduled zero jobs, and signed push and PR fixtures against a real disposable repository each produced one checkout job across duplicate deliveries and published the result. | Use [a private workflow](../SYNTAX.md#connect-a-trusted-repository). The rehearsal supplied signed events locally. Public ingress was not tested. |
 | Actions listener | On `f91e69b`, GitHub assigned the job to the registered single-use runner after two hub and worker restarts. Hydra observed the busy runner, recorded success and released the slot. GitHub confirmed success on attempt one and removed the registration. A separate idle listener retired through the setup CLI. | Enable [one single-use slot](../README.md#github-options) for a trusted disposable repository. Run a harmless Linux workflow with `runs-on: [self-hosted, hydra, linux]`, confirm the GitHub conclusion and retire the listener. |
 | Hosted overflow | On earlier builds, GitHub and Hydra both reported success for the original hosted run after two hub restarts. A second run from duplicate signed push deliveries checked out the pinned revision, ran the isolated shell and published success. A separate cancellation check also passed. | Install [the executor](../.github/workflows/hydra.yml) on a private test repository. Submit a one-core offline job without matching local capacity and check the GitHub conclusion and Hydra result. Repeat with a signed push that requires checkout. This consumes Actions minutes. |
+
+### Direct WireGuard coverage
+
+We tested v0.4.2 with a Linux Docker worker in each of these configurations. Each pair used a real tunnel on one physical machine. The manual checks require additional OS setup and run separately from CI.
+
+| Hub | Worker | How the hub reads WireGuard |
+| --- | --- | --- |
+| Linux network namespace | Second Linux namespace in the same VM | Kernel WireGuard and `wg` in the disposable test VM |
+| Apple Silicon macOS guest | Separate Linux ARM64 VM | `wireguard-go` on `utun` and a restricted read wrapper |
+| Native Windows x64 | Linux x64 under WSL2 | WireGuard for Windows and an external reader limited to two public queries |
+
+Each pair ran two jobs on the same volume, verified the saved file and deleted the volume. Replacing the approved key at the same address denied access. After revocation and re-enrollment another job succeeded. See [host requirements](network.md#macos-and-windows) before using a desktop VPN client.
 
 ### Direct WireGuard on Linux
 
@@ -147,7 +161,7 @@ docker pull node:22.23.4-bookworm-slim
 sudo python3 test/wireguard.py native/target/debug/hydra
 ```
 
-The test deliberately makes the live peer table invalid and expects HTTP 503, then restores it. Key substitution and removal from the hub configuration must each return 403. A successful job after re-enrollment confirms recovery. This covers a real tunnel on one kernel. It does not cover two physical hosts, macOS or Windows tunnels, or the v0.4.1 release binaries.
+The test deliberately makes the live peer table invalid and expects HTTP 503, then restores it. Key substitution and removal from the hub configuration must each return 403. A successful job after re-enrollment confirms recovery.
 
 ## Scope
 

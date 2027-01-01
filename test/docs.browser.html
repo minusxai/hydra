@@ -19,8 +19,8 @@ window.addEventListener('load', async () => {
       'Runner guide must present Tailscale (default), NetBird and direct WireGuard',
     )
     assert(
-      articleText.includes('v0.4.1') && /direct WireGuard requires a source build from main/i.test(articleText),
-      'Runner guide must clarify direct WireGuard requires a source build from main, not v0.4.1',
+      articleText.includes('v0.4.2') && !/v0\.4\.1|source build from main/i.test(articleText),
+      'Runner guide must promote v0.4.2 without stale v0.4.1 or source-only WireGuard claims',
     )
     assert(
       document.querySelectorAll('article a[href="network.html"]').length >= 3,
