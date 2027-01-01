@@ -41,7 +41,7 @@
 
     try {
         $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-        'class Program { static void Main(string[] args) { if(args[0]=="hold"){ System.Threading.Thread.Sleep(30000); return; } System.Console.WriteLine("hydra 0.4.0"); } }' |
+        'class Program { static void Main() { System.Console.WriteLine("hydra 0.4.0"); } }' |
             Set-Content -LiteralPath "$root\program.cs" -Encoding ascii
         & $compiler /nologo /target:exe "/out:$root\hydra.exe" "$root\program.cs"
         if ($LASTEXITCODE -ne 0) { throw 'Fixture build failed' }
@@ -71,18 +71,27 @@
         try { Assert-Rejected 'Replace' } finally { $lock.Dispose() }
         Remove-Item -LiteralPath "$bin\hydra.exe", "$bin\hydra-relay-linux"
         Invoke-Expression $installer
-        $running = Start-Process -FilePath "$bin\hydra.exe" -ArgumentList 'hold' -PassThru -NoNewWindow
+        if ((hydra --version) -ne 'hydra 0.4.0') { throw 'Fresh install failed' }
+
+        # Use a different executable and relay so a partial upgrade is observable.
+        'class Program { static void Main() { System.Threading.Thread.Sleep(30000); } }' |
+            Set-Content -LiteralPath "$root\previous.cs" -Encoding ascii
+        & $compiler /nologo /target:exe "/out:$bin\hydra.exe" "$root\previous.cs"
+        if ($LASTEXITCODE -ne 0) { throw 'Previous executable build failed' }
+        $previous = (Get-FileHash "$bin\hydra.exe").Hash
+        'previous relay' | Set-Content -LiteralPath "$bin\hydra-relay-linux"
+        $running = Start-Process -FilePath "$bin\hydra.exe" -PassThru -NoNewWindow
         try {
             if ($running.HasExited) { throw 'Test executable did not start' }
             try {
                 Invoke-Expression $installer
                 throw 'Installer replaced an active CLI'
             } catch {
-                Write-Output $_.Exception.Message
                 if ($_.Exception.Message -notmatch 'in use') { throw }
             }
-            if ((Get-FileHash "$bin\hydra.exe").Hash -ne (Get-FileHash "$root\hydra.exe").Hash) {
-                throw 'Running executable was replaced'
+            if ((Get-FileHash "$bin\hydra.exe").Hash -ne $previous -or
+                (Get-Content "$bin\hydra-relay-linux") -ne 'previous relay') {
+                throw 'Upgrade changed the running installation'
             }
             if (Get-ChildItem -LiteralPath $bin -Filter '.install.*' -Force) { throw 'Stage left behind' }
         } finally {

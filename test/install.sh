@@ -78,10 +78,12 @@ reject() {
 }
 reject 'Unsupported CPU' i386
 # Fail the second rename, after staging a different Linux relay.
+REAL_MV=$(command -v mv)
+export REAL_MV
 cat > "$tmp/mv" <<'EOF'
 #!/bin/sh
 if [ "$3" = "$HOME/.hydra/bin/hydra" ]; then exit 1; fi
-exec /bin/mv "$@"
+exec "$REAL_MV" "$@"
 EOF
 chmod +x "$tmp/mv"
 reject 'Cannot replace'

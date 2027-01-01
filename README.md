@@ -156,7 +156,7 @@ Dashboard submissions are manual. For automatic runs, a trusted private reposito
 
 ## Start on one computer
 
-These steps use Tailscale. For NetBird follow [private enrollment](docs/network.md). Install Tailscale with its CLI on `PATH` (on macOS with the Tailscale app, add it to `PATH` or pass `--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale` to `hydra setup`) and sign in. A device that runs a worker needs a Linux Docker engine for enrollment and Linux jobs. [Install the CLI](#install-hydra) and choose a private working directory for service files. The optional GitHub integrations and Tart installer use the GitHub CLI.
+These steps use Tailscale. For NetBird follow [private enrollment](docs/network.md). Install Tailscale with its CLI on `PATH` (on macOS with the Tailscale app, add it to `PATH` or pass `--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale` to both `hydra setup hub` and `hydra setup join`) and sign in. A device that runs a worker needs a Linux Docker engine for enrollment and Linux jobs. [Install the CLI](#install-hydra) and choose a private working directory for service files. The optional GitHub integrations and Tart installer use the GitHub CLI.
 
 To serve downloads to other machines, [verify and extract the client bundle](INSTALL.md#verify-a-manual-download) and copy its `bin/` tree into the hub working directory. For a source build see [Build for a mixed fleet](#build-for-a-mixed-fleet).
 
