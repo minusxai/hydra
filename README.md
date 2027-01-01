@@ -1,6 +1,6 @@
 # Hydra
 
-[Homepage](https://minusxai.github.io/hydra/) · [Install](INSTALL.md) · [Security](SECURITY.md) · [Contribute](CONTRIBUTING.md) · [Releases](docs/release.md)
+[Homepage](https://minusxai.github.io/hydra/) · [Install](#install-hydra) · [Security](SECURITY.md) · [Contribute](CONTRIBUTING.md) · [Releases](https://github.com/minusxai/hydra/releases)
 
 **Turn idle computers into GitHub Actions runners.** Run jobs from a trusted private repository on hardware you already own using zero GitHub-hosted minutes. Jobs default to a fresh Linux Docker container on any host, with optional macOS Tart VMs on Apple Silicon and native Windows x64 runners.
 
@@ -21,22 +21,37 @@ Open **Setup** on the dashboard for connection status and copyable commands. An 
 
 The overview shows free and total CPU, RAM, GPU memory and disk side by side. A **+** marks extra CPU available to borrow. Sort by a resource, select a cell for its breakdown or open a workflow to see its jobs. Open **Caches** to inspect hits, adjust each worker’s storage budget or remove idle entries.
 
+## Install Hydra
+
+**macOS or Linux** (Apple Silicon, Intel, x64 or ARM64)
+
+```sh
+curl -fsSL https://minusxai.github.io/hydra/install.sh | sh && export PATH="$HOME/.hydra/bin:$PATH"
+```
+
+**Windows x64** (PowerShell)
+
+```powershell
+Invoke-RestMethod https://minusxai.github.io/hydra/install.ps1 | Invoke-Expression
+```
+
+Run `hydra --version` to check for `hydra 0.4.0`. The [shell](docs/install.sh) and [PowerShell](docs/install.ps1) installers check the SHA-256 of each archive and put the CLI in `~/.hydra/bin` for your user. No compiler or admin access is needed. In each new terminal, run `export PATH="$HOME/.hydra/bin:$PATH"` or, in PowerShell, `$env:Path = "$HOME\.hydra\bin;$env:Path"`. You can also add that directory to your user PATH once.
+
+Prefer a manual install? [Download the archive and checksums](https://github.com/minusxai/hydra/releases/tag/v0.4.0) and follow the [verification instructions](INSTALL.md#verify-a-manual-download). The binaries are unsigned. On macOS and Windows, the installers also stage the Linux relay beside the CLI for Docker jobs. On a Mac the installer uses the active Linux Docker engine’s architecture, falling back to the Mac’s own CPU. Windows assumes an x64 engine. For other configurations see [manual relay setup](INSTALL.md#linux-relay-and-windows-handling). [Joining an existing hub](INSTALL.md) and starting background services are separate steps.
+
 ## Run your first GitHub Actions job
 
 Use a **private GitHub repository you administer**. Only run code you trust, including code from pull requests. Every GitHub-assigned runner needs outbound internet access.
 
-Use macOS, Windows x64 or Linux with Git, a current stable Rust toolchain, a host C compiler (Xcode Command Line Tools on macOS, Visual Studio C++ Build Tools on Windows, `cc` on Linux — required to compile bundled SQLite), the GitHub CLI (`gh`), a Linux Docker engine and Tailscale signed in (or [enroll with NetBird](docs/network.md)). On macOS with the Tailscale app, put `tailscale` on `PATH` or pass `--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale` to `hydra setup`. On Windows x64, use Docker Desktop in Linux container mode or [Docker in the default WSL distribution](INSTALL.md#linux-relay-and-windows-handling). A hub alone does not need Docker, and machines using the [packaged client](INSTALL.md) do not need Git, Rust or a C compiler; however, `hydra setup join` and `hydra client install` always require a Linux Docker engine.
+[Install Hydra](#install-hydra), the GitHub CLI (`gh`) and a Linux Docker engine. Sign in to Tailscale or [enroll with NetBird](docs/network.md). On macOS with the Tailscale app, put `tailscale` on `PATH` or pass `--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale` to `hydra setup`. On Windows x64, use Docker Desktop in Linux container mode or [Docker in the default WSL distribution](INSTALL.md#linux-relay-and-windows-handling). A standalone hub does not need Docker. Both `hydra setup join` and `hydra client install` require a Linux Docker engine.
 
 **One runner slot per worker, across three GitHub runner platforms.** By default (`--os linux`), any supported host (macOS, Windows x64 or Linux) runs each job in a fresh Linux Docker container matching the Docker engine’s architecture. On Apple Silicon macOS (`arm64`) with a [configured Tart base](INSTALL.md#optional-runtimes), `--os macos` runs each job in a fresh, internet-accessible `arm64` macOS Tart clone (Xcode is available only if provisioned in the base; holds the device exclusively while active). On Windows x64, `--os windows` runs natively **as the worker’s signed-in Windows user** from a freshly unpacked runner directory with Windows Job Object process cleanup only (**not a sandbox** — jobs share that user’s files and credentials; use a dedicated non-admin Windows account for trusted jobs only). At runtime, only `--os linux` uses Docker; `--os macos` and `--os windows` run outside Docker and keep working even if Docker is stopped after enrollment. These options apply to GitHub-assigned runners only and do not change Hydra’s own workflow parser. For offline macOS builds scheduled by Hydra itself, see [Tart guests](SYNTAX.md).
 
 ### Start a runner
 
-In one terminal, build Hydra and start the hub. Leave it running and note the address printed by setup.
+In the terminal where you installed Hydra, start the hub. Leave it running and note the address printed by setup.
 
 ```sh
-git clone https://github.com/minusxai/hydra.git
-cd hydra
-cargo install --locked --path native
 mkdir -m 700 ~/hydra-local
 cd ~/hydra-local
 hydra setup hub
@@ -45,7 +60,7 @@ hydra hub
 
 In PowerShell, replace `mkdir -m 700 ~/hydra-local` with `New-Item -ItemType Directory -Path "$HOME/hydra-local"`.
 
-In a second terminal, replace `HUB_IP` with that address and `OWNER/REPO` with your private repository. Run `gh auth login` as the worker’s OS user with **admin** access to that repository, and keep `gh` on the worker service’s `PATH` (not only in an interactive shell). Skip login if that user is already signed in to GitHub.com. On a [packaged client](INSTALL.md#optional-runtimes), run `setup runner` from `~/.hydra/client` with `./current/hydra` (or `$HOME\.hydra\client` with `.\current\hydra.exe` in PowerShell).
+In a second terminal, [put Hydra on PATH](#install-hydra). Replace `HUB_IP` with that address and `OWNER/REPO` with your private repository. Run `gh auth login` as the worker’s OS user with **admin** access to that repository, and keep `gh` on the worker service’s `PATH` (not only in an interactive shell). Skip login if that user is already signed in to GitHub.com. On a [packaged client](INSTALL.md#optional-runtimes), run `setup runner` from `~/.hydra/client` with `./current/hydra` (or `$HOME\.hydra\client` with `.\current\hydra.exe` in PowerShell).
 
 ```sh
 cd ~/hydra-local
@@ -139,16 +154,9 @@ Dashboard submissions are manual. For automatic runs, a trusted private reposito
 
 ## Start on one computer
 
-These steps use Tailscale. For NetBird follow [private enrollment](docs/network.md). Install Tailscale with its CLI on `PATH` (on macOS with the Tailscale app, add it to `PATH` or pass `--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale` to `hydra setup`) and sign in. A device that runs a worker needs a Linux Docker engine for enrollment and Linux jobs. Build from a checkout with a current stable Rust toolchain, a host C compiler and Git, or use a trusted release binary. The optional GitHub integrations and Tart installer use the GitHub CLI.
+These steps use Tailscale. For NetBird follow [private enrollment](docs/network.md). Install Tailscale with its CLI on `PATH` (on macOS with the Tailscale app, add it to `PATH` or pass `--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale` to `hydra setup`) and sign in. A device that runs a worker needs a Linux Docker engine for enrollment and Linux jobs. [Install the CLI](#install-hydra) and choose a private working directory for service files. The optional GitHub integrations and Tart installer use the GitHub CLI.
 
-From a checkout with Bash, build the executable for this machine and stage the available [client downloads](#build-for-a-mixed-fleet).
-
-```sh
-scripts/build-native.sh
-scripts/pack-client.sh
-```
-
-Run the following commands with the built `hydra` on your PATH. The binary is in `native/target/<host-triple>/release/` by default. Use a dedicated, private working directory for service files. To serve downloads, copy the staged `bin/` tree into that directory.
+To serve downloads to other machines, [verify and extract the client bundle](INSTALL.md#verify-a-manual-download) and copy its `bin/` tree into the hub working directory. For a source build see [Build for a mixed fleet](#build-for-a-mixed-fleet).
 
 1. Run `hydra setup hub`. Review the initial limits in `config-hub.json`, then run `hydra hub` in the foreground.
 2. To contribute this computer, open a second terminal in the same directory and run `hydra setup join HUB_IP` using the Tailscale IPv4 address printed at setup. Run `hydra worker`. Setup pulls the default job image if missing. On Windows, the fallback uses Docker in the default WSL distribution.
@@ -158,6 +166,8 @@ Run the following commands with the built `hydra` on your PATH. The binary is in
 The hub listens on its Tailscale IPv4 address. The default setup pins untagged peers owned by the same account. Treat these peers as operators who can execute commands, read logs and delete volumes. For the separate worker-only roles see [device enrollment](INSTALL.md). Keep secrets out of commands and logs. Do not publish the hub port. A private Tailscale Serve alias is optional.
 
 ### Build for a mixed fleet
+
+To build locally, install Git, stable Rust and a C compiler for bundled SQLite (Xcode Command Line Tools on macOS, Visual Studio C++ Build Tools on Windows or `cc` on Linux). From a checkout, `cargo install --locked --path native` installs the CLI. To stage local downloads from Bash, run `scripts/build-native.sh` followed by `scripts/pack-client.sh`.
 
 Build each required target before running `scripts/pack-client.sh`. It copies available release builds to `bin/TARGET/hydra` (`hydra.exe` on Windows). Use a fresh `CARGO_TARGET_DIR` and a clean staging directory for each rollout so stale executables from earlier builds cannot be packed or served. For Windows, use MSVC on Windows or MinGW when building from macOS or Linux. Use the same release for hub, workers and Linux relays.
 

@@ -33,7 +33,7 @@
     <span>Hydra</span>
   </a>
   <nav aria-label="Primary">
-    <a href="#install">Set up a runner</a>
+    <a href="#install">Install</a>
     <a href="#integrations">CI options</a>
     <a href="#resources">Beyond CI</a>
     <a href="state-model.html">Architecture</a>
@@ -47,7 +47,7 @@
       <h1 id="hero-title">Turn idle computers into GitHub Actions runners.</h1>
       <p class="lead">Save GitHub-hosted minutes with hardware you already own. Run Linux containers on any host, build in a fresh macOS VM on Apple Silicon, or run native Windows x64 jobs.</p>
       <div class="actions">
-        <a class="primary" href="#install">Set up a runner</a>
+        <a class="primary" href="#install">Install Hydra</a>
         <a class="secondary" href="#workflow">See example YAML</a>
       </div>
       <ul class="facts" aria-label="Runner requirements">
@@ -117,9 +117,10 @@
 
   <section class="band split" id="install" aria-labelledby="install-title">
     <div class="band-intro">
-      <h2 id="install-title">Start with one machine and one private repo.</h2>
-      <p>Use a Mac, Windows x64 PC or Linux machine with Git, Rust, a host C compiler, the GitHub CLI and a Linux Docker engine. Sign in to Tailscale with its CLI available. Choose a private repository you administer and trust.</p>
-      <p>Enrollment requires Linux Docker. At runtime only Linux runners use Docker (1 CPU, 2 GiB RAM, 1 GiB disk, plus image space); macOS Tart VMs and native Windows runners do not. Keep <code>gh</code> signed in as the worker’s user (with repo admin access) and on the worker service’s <code>PATH</code>. GitHub needs no public webhook.</p>
+      <h2 id="install-title">Install Hydra, then set up a runner.</h2>
+      <p>Install Hydra on macOS, Linux or Windows x64. The binaries need no Rust, Git or C compiler.</p>
+      <p>To run Actions, choose a trusted private repository you administer. Install the GitHub CLI (<code>gh</code>), sign in to Tailscale and start a Linux Docker engine for enrollment.</p>
+      <p>Only Linux jobs need Docker after enrollment. Each Linux runner uses 1 CPU, 2 GiB of RAM and 1 GiB of disk plus image space.</p>
       <div class="doc-links">
         <a href="https://github.com/minusxai/hydra/blob/main/README.md#run-your-first-github-actions-job">Full runner guide</a>
         <a href="https://github.com/minusxai/hydra/blob/main/INSTALL.md">Add another machine</a>
@@ -128,29 +129,124 @@
       </div>
     </div>
     <ol class="steps">
-      <li>
-        <p>Build Hydra and start a private hub. Leave this terminal open. On macOS with the Tailscale app, put <code>tailscale</code> on <code>PATH</code> or pass <code>--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale</code> to <code>hydra setup</code>.</p>
-        <pre><code>git clone https://github.com/minusxai/hydra.git
+      <li class="install-step">
+        <p><strong>Install the CLI</strong> for your user.</p>
+        <div class="install-box" id="install-box">
+          <div class="install-bar">
+            <div class="choices install-switcher" role="group" aria-label="Choose your operating system">
+              <button type="button" aria-pressed="true" data-install-os="macos">macOS</button>
+              <button type="button" aria-pressed="false" data-install-os="linux">Linux</button>
+              <button type="button" aria-pressed="false" data-install-os="windows">Windows</button>
+            </div>
+            <a class="version-pill" href="https://github.com/minusxai/hydra/releases/tag/v0.4.0">v0.4.0</a>
+          </div>
+
+          <div class="install-panel" data-install-panel="macos">
+            <h3 class="install-panel-heading">macOS</h3>
+            <div class="command-box">
+              <pre><code data-copy-target>curl -fsSL https://minusxai.github.io/hydra/install.sh | sh &amp;&amp; export PATH="$HOME/.hydra/bin:$PATH"</code></pre>
+              <button type="button" class="copy-btn" data-copy-cmd aria-label="Copy macOS install command">Copy</button>
+            </div>
+            <div class="install-meta">
+              <span>Installs to <code>$HOME/.hydra/bin</code> and updates this shell’s <code>PATH</code>.</span>
+              <a href="install.sh">Review install.sh</a>
+            </div>
+            <div class="download-row">
+              <span class="download-label">Direct downloads:</span>
+              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.0/hydra-v0.4.0-darwin-arm64.tar.gz">Apple Silicon <span class="file-ext">.tar.gz</span></a>
+              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.0/hydra-v0.4.0-darwin-x64.tar.gz">Intel <span class="file-ext">.tar.gz</span></a>
+            </div>
+          </div>
+
+          <div class="install-panel" data-install-panel="linux">
+            <h3 class="install-panel-heading">Linux</h3>
+            <div class="command-box">
+              <pre><code data-copy-target>curl -fsSL https://minusxai.github.io/hydra/install.sh | sh &amp;&amp; export PATH="$HOME/.hydra/bin:$PATH"</code></pre>
+              <button type="button" class="copy-btn" data-copy-cmd aria-label="Copy Linux install command">Copy</button>
+            </div>
+            <div class="install-meta">
+              <span>Installs to <code>$HOME/.hydra/bin</code> and updates this shell’s <code>PATH</code>.</span>
+              <a href="install.sh">Review install.sh</a>
+            </div>
+            <div class="download-row">
+              <span class="download-label">Direct downloads:</span>
+              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.0/hydra-v0.4.0-linux-x64.tar.gz">Linux x64 <span class="file-ext">.tar.gz</span></a>
+              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.0/hydra-v0.4.0-linux-arm64.tar.gz">Linux ARM64 <span class="file-ext">.tar.gz</span></a>
+            </div>
+          </div>
+
+          <div class="install-panel" data-install-panel="windows">
+            <h3 class="install-panel-heading">Windows (PowerShell)</h3>
+            <div class="command-box">
+              <pre><code data-copy-target>Invoke-RestMethod https://minusxai.github.io/hydra/install.ps1 | Invoke-Expression</code></pre>
+              <button type="button" class="copy-btn" data-copy-cmd aria-label="Copy Windows PowerShell install command">Copy</button>
+            </div>
+            <div class="install-meta">
+              <span>Installs to <code>$HOME\.hydra\bin</code> and adds it to this session’s <code>PATH</code>.</span>
+              <a href="install.ps1">Review install.ps1</a>
+            </div>
+            <div class="download-row">
+              <span class="download-label">Direct download:</span>
+              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.0/hydra-v0.4.0-win32-x64.zip">Windows x64 <span class="file-ext">.zip</span></a>
+            </div>
+          </div>
+
+          <div class="install-footer">
+            <div class="release-extras">
+              <a href="https://github.com/minusxai/hydra/releases/download/v0.4.0/hydra-v0.4.0-client-bundle.tar.gz">All platforms in one bundle</a>
+              <a href="https://github.com/minusxai/hydra/releases/download/v0.4.0/SHA256SUMS.txt">SHA256SUMS.txt</a>
+            </div>
+            <p class="unsigned-note">The installers check <code>SHA256SUMS.txt</code>. Binaries are unsigned. <a href="https://github.com/minusxai/hydra/blob/main/INSTALL.md#verify-a-manual-download">Verify a manual download</a>.</p>
+            <details class="source-option">
+              <summary>Build from source</summary>
+              <p>Requires Git, a current stable Rust toolchain and a host C compiler (Xcode Command Line Tools on macOS, Visual Studio C++ Build Tools on Windows, <code>cc</code> on Linux).</p>
+              <pre><code>git clone https://github.com/minusxai/hydra.git
 cd hydra
-cargo install --locked --path native
-mkdir -m 700 ~/hydra-local
+cargo install --locked --path native</code></pre>
+            </details>
+          </div>
+          <span class="sr-only" aria-live="polite" data-copy-live></span>
+        </div>
+      </li>
+      <li>
+        <p>Start a private hub in this terminal and leave it open. Note the hub address printed by setup.</p>
+        <div class="shell-block" data-install-shell="posix">
+          <p class="shell-label">macOS &amp; Linux</p>
+          <pre><code>mkdir -p -m 700 ~/hydra-local
 cd ~/hydra-local
 hydra setup hub
 hydra hub</code></pre>
-        <details>
-          <summary>Windows PowerShell</summary>
-          <p>Use Windows x64 with Visual Studio C++ Build Tools (for source builds) and Docker Desktop in Linux container mode or Docker in your default WSL distribution. Replace the <code>mkdir</code> and <code>cd ~/hydra-local</code> lines above with these commands.</p>
-          <pre><code>New-Item -ItemType Directory -Path "$HOME/hydra-local"
-Set-Location "$HOME/hydra-local"</code></pre>
-        </details>
+          <p class="step-note" data-install-note="macos">On macOS with the Tailscale app, put <code>tailscale</code> on <code>PATH</code> or pass <code>--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale</code> to <code>hydra setup</code>.</p>
+        </div>
+        <div class="shell-block" data-install-shell="windows">
+          <p class="shell-label">Windows PowerShell</p>
+          <pre><code>New-Item -ItemType Directory -Force -Path "$HOME/hydra-local" | Out-Null
+Set-Location "$HOME/hydra-local"
+hydra setup hub
+hydra hub</code></pre>
+          <p class="step-note">Use Docker Desktop in Linux container mode or Docker in your default WSL distribution.</p>
+        </div>
       </li>
       <li>
-        <p>In another terminal, use the printed hub address and your private repository name. Sign in to GitHub as the worker’s user with repo admin access, and keep <code>gh</code> on the worker service’s <code>PATH</code>.</p>
-        <pre><code>cd ~/hydra-local
+        <p>In a second terminal, replace <code>HUB_IP</code> with the hub address and <code>OWNER/REPO</code> with your private repository. Sign in as the worker’s user. Keep <code>gh</code> on the worker’s <code>PATH</code>.</p>
+        <div class="shell-block" data-install-shell="posix">
+          <p class="shell-label">macOS &amp; Linux</p>
+          <pre><code>export PATH="$HOME/.hydra/bin:$PATH"
+cd ~/hydra-local
 gh auth login
 hydra setup join HUB_IP
 hydra setup runner OWNER/REPO
 hydra worker</code></pre>
+        </div>
+        <div class="shell-block" data-install-shell="windows">
+          <p class="shell-label">Windows PowerShell</p>
+          <pre><code>$env:PATH = "$HOME\.hydra\bin;$env:PATH"
+Set-Location "$HOME/hydra-local"
+gh auth login
+hydra setup join HUB_IP
+hydra setup runner OWNER/REPO
+hydra worker</code></pre>
+        </div>
         <details>
           <summary>Optional macOS or Windows runners (and packaged clients)</summary>
           <p>Each worker offers one slot. <strong>macOS (Apple Silicon):</strong> after <code>setup join</code> (or <code>client install</code>), run <code>tart-setup</code>, merge the printed <code>tart</code> block into <code>config-worker.json</code> (restart the worker if already running), and on the hub set <code>"guest":{"cpu":2,"ram":4}</code> — or raise device <code>ram</code> to 4 GiB if <code>guest</code> is unset — in <code>config-hub.json</code> and restart the hub before enabling the runner:</p>

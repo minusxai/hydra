@@ -1,11 +1,39 @@
-<script>
-window.addEventListener("load", () => {
+<script id="site-browser-test">
+window.addEventListener("load", async () => {
+  if (window.self !== window.top) return
   let count = 0
   const check = (ok, label) => {
     if (!ok) throw new Error(label)
     count++
   }
   const byId = id => document.getElementById(id)
+  const waitTick = () => new Promise(resolve => setTimeout(resolve, 0))
+  const buildCleanHtml = (stripScripts) => {
+    const clone = document.documentElement.cloneNode(true)
+    const selfScript = clone.querySelector('#site-browser-test')
+    if (selfScript) selfScript.remove()
+    const box = clone.querySelector('#install-box')
+    if (box) delete box.dataset.enhanced
+    const inst = clone.querySelector('#install')
+    if (inst) delete inst.dataset.installEnhanced
+    for (const el of clone.querySelectorAll('[data-install-panel], [data-install-shell], [data-install-note]')) {
+      el.hidden = false
+      el.removeAttribute('hidden')
+    }
+    if (stripScripts) {
+      for (const s of clone.querySelectorAll('script')) s.remove()
+    }
+    return '<!doctype html>\n' + clone.outerHTML
+  }
+  const loadFrame = ({ width, height, html, sandbox }) => new Promise((resolve, reject) => {
+    const frame = document.createElement('iframe')
+    frame.style.cssText = 'position:fixed;left:0;top:0;width:' + width + 'px;height:' + height + 'px;border:0;visibility:hidden;'
+    if (sandbox) frame.setAttribute('sandbox', sandbox)
+    frame.onload = () => resolve(frame)
+    frame.onerror = () => reject(new Error('Failed to load test iframe'))
+    frame.srcdoc = html
+    document.body.appendChild(frame)
+  })
   try {
     if (document.querySelector('.diagram')) {
       for (const [stage, expected] of Object.entries({
@@ -21,7 +49,141 @@ window.addEventListener("load", () => {
       }
       check(byId('command').textContent === 'runs-on: [self-hosted, hydra, linux]', 'Runner labels')
       check(byId('workflow').querySelector('mark').textContent === byId('command').textContent, 'Inconsistent YAML')
-      const installText = byId('install').textContent
+
+      // Platform-aware installer auto-detection, controls, commands, links, copy, and setup steps.
+      check(typeof detectInstallPlatform === 'function', 'Missing detectInstallPlatform helper')
+      for (const [label, nav, expectedOs] of [
+        ['macOS userAgentData', { userAgentData: { platform: 'macOS' } }, 'macos'],
+        ['MacIntel', { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }, 'macos'],
+        ['Darwin must not match Windows', { platform: 'Darwin', userAgent: 'Darwin/24.0.0' }, 'macos'],
+        ['Linux userAgentData', { userAgentData: { platform: 'Linux' } }, 'linux'],
+        ['Linux arm64', { platform: 'Linux aarch64', userAgent: 'Mozilla/5.0 (X11; Linux aarch64)' }, 'linux'],
+        ['Windows userAgentData', { userAgentData: { platform: 'Windows' } }, 'windows'],
+        ['Win32', { platform: 'Win32', userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }, 'windows'],
+        ['Unknown fallback', { platform: '', userAgent: '' }, 'macos'],
+      ]) {
+        check(detectInstallPlatform(nav) === expectedOs, 'Platform detection failed for ' + label)
+      }
+
+      const installSection = byId('install')
+      const installBox = byId('install-box')
+      check(installBox && installBox.dataset.enhanced === 'true', 'Installer box must enhance with JS')
+      check(installSection.dataset.installEnhanced === 'true', 'Install section must mark JS enhancement')
+      const expectedAutoOs = detectInstallPlatform(navigator)
+      const autoBtn = document.querySelector('[data-install-os="' + expectedAutoOs + '"]')
+      check(autoBtn && autoBtn.getAttribute('aria-pressed') === 'true', 'Auto-selected OS must match runtime platform')
+      check(document.querySelectorAll('[data-install-os][aria-pressed="true"]').length === 1, 'Exactly one install OS selected initially')
+
+      const releaseBase = 'https://github.com/minusxai/hydra/releases/download/v0.4.0/'
+      const installCases = {
+        macos: {
+          cmd: 'curl -fsSL https://minusxai.github.io/hydra/install.sh | sh && export PATH="$HOME/.hydra/bin:$PATH"',
+          script: 'install.sh',
+          downloads: [
+            releaseBase + 'hydra-v0.4.0-darwin-arm64.tar.gz',
+            releaseBase + 'hydra-v0.4.0-darwin-x64.tar.gz',
+          ],
+          shell: 'posix',
+          secondTermPath: 'export PATH="$HOME/.hydra/bin:$PATH"',
+          showMacTailscale: true,
+        },
+        linux: {
+          cmd: 'curl -fsSL https://minusxai.github.io/hydra/install.sh | sh && export PATH="$HOME/.hydra/bin:$PATH"',
+          script: 'install.sh',
+          downloads: [
+            releaseBase + 'hydra-v0.4.0-linux-x64.tar.gz',
+            releaseBase + 'hydra-v0.4.0-linux-arm64.tar.gz',
+          ],
+          shell: 'posix',
+          secondTermPath: 'export PATH="$HOME/.hydra/bin:$PATH"',
+          showMacTailscale: false,
+        },
+        windows: {
+          cmd: 'Invoke-RestMethod https://minusxai.github.io/hydra/install.ps1 | Invoke-Expression',
+          script: 'install.ps1',
+          downloads: [
+            releaseBase + 'hydra-v0.4.0-win32-x64.zip',
+          ],
+          shell: 'windows',
+          secondTermPath: '$env:PATH = "$HOME\\.hydra\\bin;$env:PATH"',
+          showMacTailscale: false,
+        },
+      }
+
+      const copiedTexts = []
+      const originalClipboard = Object.getOwnPropertyDescriptor(Navigator.prototype, 'clipboard') || Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+      let clipboardMode = 'ok'
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        get: () => ({
+          writeText: async (text) => {
+            if (clipboardMode === 'fail') throw new Error('clipboard denied')
+            copiedTexts.push(text)
+          },
+        }),
+      })
+
+      for (const [os, spec] of Object.entries(installCases)) {
+        const btn = document.querySelector('[data-install-os="' + os + '"]')
+        check(btn, 'Missing install OS button ' + os)
+        btn.click()
+        check(btn.getAttribute('aria-pressed') === 'true', os + ' install button pressed')
+        check(document.querySelectorAll('[data-install-os][aria-pressed="true"]').length === 1, 'One selected install OS')
+        const visiblePanels = [...document.querySelectorAll('[data-install-panel]')].filter(p => !p.hidden)
+        check(visiblePanels.length === 1 && visiblePanels[0].dataset.installPanel === os, 'Only selected install panel visible: ' + os)
+        const panel = visiblePanels[0]
+        const cmdEl = panel.querySelector('[data-copy-target]')
+        check(cmdEl && cmdEl.textContent.trim() === spec.cmd, 'Exact install command for ' + os)
+        check(panel.querySelector('a[href="' + spec.script + '"]'), 'Missing review script link for ' + os)
+        const downloadHrefs = [...panel.querySelectorAll('.download-chip')].map(a => a.getAttribute('href'))
+        check(downloadHrefs.length === spec.downloads.length, 'Expected ' + spec.downloads.length + ' direct download(s) for ' + os)
+        for (const href of spec.downloads) {
+          check(downloadHrefs.includes(href), 'Missing direct download ' + href + ' for ' + os)
+        }
+        const visibleShells = [...document.querySelectorAll('[data-install-shell]')].filter(b => !b.hidden)
+        check(visibleShells.length === 2 && visibleShells.every(b => b.dataset.installShell === spec.shell), 'Setup shell blocks match ' + os)
+        check(visibleShells[1].textContent.includes(spec.secondTermPath), 'Second terminal PATH setup for ' + os)
+        const macNote = document.querySelector('[data-install-note="macos"]')
+        check(macNote && macNote.hidden === !spec.showMacTailscale, 'macOS Tailscale note visibility for ' + os)
+
+        const copyBtn = panel.querySelector('[data-copy-cmd]')
+        check(copyBtn, 'Missing copy button for ' + os)
+        copiedTexts.length = 0
+        clipboardMode = 'ok'
+        copyBtn.click()
+        await waitTick()
+        check(copiedTexts.length === 1 && copiedTexts[0] === spec.cmd, 'Copied exact command for ' + os)
+        check(copyBtn.textContent === 'Copied' && copyBtn.dataset.copied === 'true', 'Copied button state for ' + os)
+        const copyLive = document.querySelector('[data-copy-live]')
+        check(copyLive && copyLive.textContent === 'Copied install command.', 'Copy live announcement for ' + os)
+      }
+
+      // Verify graceful fallback when Clipboard API rejects.
+      clipboardMode = 'fail'
+      document.querySelector('[data-install-os="windows"]').click()
+      const winPanel = document.querySelector('[data-install-panel="windows"]')
+      const winCopyBtn = winPanel.querySelector('[data-copy-cmd]')
+      winCopyBtn.click()
+      await waitTick()
+      check(winCopyBtn.textContent === 'Copied' || winCopyBtn.textContent === 'Selected', 'Fallback copy feedback works')
+      if (winCopyBtn.textContent === 'Selected') {
+        check(window.getSelection().toString().trim() === installCases.windows.cmd, 'Fallback selects exact command text')
+      }
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
+      document.querySelector('[data-install-os="' + expectedAutoOs + '"]').click()
+
+      // Shared release bundle, SHA256SUMS.txt, release tag link, unsigned note, and source option.
+      check(document.querySelector('a[href="' + releaseBase + 'hydra-v0.4.0-client-bundle.tar.gz"]'), 'Missing client bundle link')
+      check(document.querySelector('a[href="' + releaseBase + 'SHA256SUMS.txt"]'), 'Missing SHA256SUMS.txt link')
+      check(document.querySelector('a[href="https://github.com/minusxai/hydra/releases/tag/v0.4.0"]'), 'Missing v0.4.0 release page link')
+      const unsignedNote = installBox.querySelector('.unsigned-note')
+      check(unsignedNote && /unsigned/i.test(unsignedNote.textContent) && unsignedNote.textContent.includes('SHA256SUMS.txt'), 'Missing honest unsigned note')
+      const sourceOption = installBox.querySelector('details.source-option')
+      check(sourceOption && sourceOption.textContent.includes('cargo install --locked --path native'), 'Missing source build option')
+
+      const installText = installSection.textContent
+      check(!/\b(xattr|quarantine|spctl|unblock-file)\b/i.test(installText), 'Must never advise disabling OS trust checks')
+      check(installText.includes('no Rust, Git or C compiler'), 'Binary install must not require Rust/Git')
       check(installText.includes('hydra setup runner OWNER/REPO'), 'Missing setup command')
       check(installText.includes('--os macos') && installText.includes('--os windows'), 'Missing platform setup options')
       check(installText.includes('tart-setup') && installText.includes('config-worker.json') && installText.includes('guest'), 'Missing Tart order and guest budget notes')
@@ -134,6 +296,67 @@ window.addEventListener("load", () => {
       check(verificationText.includes('What automated tests cover'), 'Missing fixture test scope')
       check(verificationText.includes('What ran on real machines'), 'Missing live test scope')
       check(document.documentElement.scrollWidth <= window.innerWidth, 'Horizontal overflow detected')
+
+      check(document.querySelector('.site-header nav a[href="#install"]')?.textContent.includes('Install'), 'Nav install link should be obvious')
+      check(document.querySelector('.hero .primary[href="#install"]')?.textContent.includes('Install'), 'Hero CTA should lead to install')
+      const activeInstallPanel = document.querySelector('[data-install-panel]:not([hidden])')
+      check(window.getComputedStyle(activeInstallPanel.querySelector('.command-box')).flexDirection === (window.innerWidth <= 640 ? 'column' : 'row'), 'Command box matches the viewport')
+
+      // Mobile (375px) responsive layout and touch-target checks with JS enabled.
+      const mobileFrame = await loadFrame({ width: 375, height: 812, html: buildCleanHtml(false) })
+      try {
+        const mWin = mobileFrame.contentWindow
+        const mDoc = mobileFrame.contentDocument
+        check(mWin.innerWidth === 375 && mWin.matchMedia('(max-width: 640px)').matches, 'Mobile iframe activates <= 640px media query')
+        const mBox = mDoc.getElementById('install-box')
+        check(mBox.dataset.enhanced === 'true', 'Mobile iframe enhances installer from clean HTML')
+        for (const os of ['macos', 'linux', 'windows']) {
+          const mBtn = mDoc.querySelector('[data-install-os="' + os + '"]')
+          mBtn.click()
+          check(mDoc.documentElement.scrollWidth <= mWin.innerWidth, 'Mobile horizontal overflow for ' + os)
+          check(mBox.getBoundingClientRect().right <= mWin.innerWidth + 0.5, 'Mobile install box fits viewport for ' + os)
+          const btnRect = mBtn.getBoundingClientRect()
+          check(btnRect.height >= 44 && btnRect.right <= mWin.innerWidth + 0.5, 'Mobile switcher button geometry for ' + os)
+          const mPanel = mDoc.querySelector('[data-install-panel="' + os + '"]')
+          const mCmdBox = mPanel.querySelector('.command-box')
+          check(mWin.getComputedStyle(mCmdBox).flexDirection === 'column', 'Mobile command box stacks vertically for ' + os)
+          const mCopy = mPanel.querySelector('[data-copy-cmd]')
+          const copyRect = mCopy.getBoundingClientRect()
+          check(copyRect.height >= 44 && copyRect.right <= mWin.innerWidth + 0.5, 'Mobile copy button geometry for ' + os)
+          for (const chip of mPanel.querySelectorAll('.download-chip')) {
+            const chipRect = chip.getBoundingClientRect()
+            check(chipRect.height >= 40 && chipRect.right <= mWin.innerWidth + 0.5, 'Mobile download chip fits viewport for ' + os)
+          }
+        }
+        check(mBox.querySelector('.release-extras').getBoundingClientRect().right <= mWin.innerWidth + 0.5, 'Mobile release links fit viewport')
+      } finally {
+        mobileFrame.remove()
+      }
+
+      // No-JS progressive enhancement and mobile check (scripts stripped and sandboxed).
+      const noJsFrame = await loadFrame({
+        width: 375,
+        height: 812,
+        html: buildCleanHtml(true),
+        sandbox: 'allow-same-origin',
+      })
+      try {
+        const nWin = noJsFrame.contentWindow
+        const nDoc = noJsFrame.contentDocument
+        const nBox = nDoc.getElementById('install-box')
+        check(nBox.dataset.enhanced !== 'true', 'No-JS iframe must remain unenhanced')
+        check(nWin.getComputedStyle(nBox.querySelector('.install-switcher')).display === 'none', 'No-JS hides dead OS switcher')
+        check(nWin.getComputedStyle(nBox.querySelector('.copy-btn')).display === 'none', 'No-JS hides dead copy button')
+        const panels = [...nDoc.querySelectorAll('[data-install-panel]')]
+        check(panels.length === 3 && panels.every(p => !p.hidden && nWin.getComputedStyle(p).display !== 'none'), 'No-JS shows all three OS panels')
+        const downloads = [...nBox.querySelectorAll('.download-chip')]
+        check(downloads.length === 5 && downloads.every(a => a.getBoundingClientRect().height > 0), 'No-JS shows all five target downloads')
+        const shells = [...nDoc.querySelectorAll('[data-install-shell]')]
+        check(shells.length === 4 && shells.every(b => !b.hidden && nWin.getComputedStyle(b).display !== 'none'), 'No-JS shows both POSIX and Windows setup blocks')
+        check(nDoc.documentElement.scrollWidth <= nWin.innerWidth, 'No-JS mobile horizontal overflow detected')
+      } finally {
+        noJsFrame.remove()
+      }
     } else {
       const choose = (id, value) => {
         byId(id).value = value
