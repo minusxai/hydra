@@ -4,6 +4,17 @@ set -eu
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/user home" PATH="$tmp:$PATH" DOWNLOAD_LOG="$tmp/downloads.log"
+# Check the real pin comparison under the host Bash, including macOS Bash 3.2.
+mkdir "$tmp/scripts" "$tmp/docs"
+cp scripts/check-installer-pin.sh "$tmp/scripts/"
+cp docs/install.sh "$tmp/docs/"
+sed "s/manifestSha256 = '[a-f0-9]*'/manifestSha256 = '$(printf '%064d' 0)'/" docs/install.ps1 > "$tmp/docs/install.ps1"
+if "$tmp/scripts/check-installer-pin.sh" > "$tmp/pin-result" 2>&1; then
+  echo 'Different PowerShell and shell pins accepted' >&2
+  exit 1
+fi
+grep -q 'Invalid or inconsistent installer pins' "$tmp/pin-result"
+
 bin="$HOME/.hydra/bin"
 mkdir -p "$bin"
 echo keep > "$HOME/.hydra/config-worker.json"

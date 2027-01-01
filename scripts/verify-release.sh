@@ -12,7 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 gh release verify "$tag" -R "$repo"
 commit=$(gh api "repos/$repo/commits/$tag" --jq .sha)
-[[ $commit =~ ^[0-9a-f]{40}$ ]]
+[[ $commit =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid tag commit" >&2; exit 1; }
 gh release download "$tag" -R "$repo" --pattern SHA256SUMS.txt --pattern "hydra-$tag-*"
 for suffix in SHA256SUMS.txt darwin-{arm64,x64}.tar.gz linux-{arm64,x64}.tar.gz win32-x64.zip client-bundle.tar.gz; do
   file=$suffix
