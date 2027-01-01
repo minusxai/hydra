@@ -52,10 +52,24 @@ The verifier downloads all seven assets into a temporary directory, verifies Git
 
 For a stable version, put the verified manifest digest and version in both [shell](install.sh) and [PowerShell](install.ps1) installers. Update the homepage, README, [manual verification commands](../INSTALL.md#verify-a-manual-download) and tests together. Run `scripts/check-installer-pin.sh`, then test both installers against the published files. After deploying the site, run the [homepage commands](https://minusxai.github.io/hydra/#install) with fresh user directories and compare the CLI and relay against the verified bundle.
 
-The first public release, [v0.4.0](https://github.com/minusxai/hydra/releases/tag/v0.4.0), predates signing and immutability. Its original manifest digest is pinned separately. Remove that exception on the first signed promotion.
+The first public release, [v0.4.0](https://github.com/minusxai/hydra/releases/tag/v0.4.0), predates signing and immutability. Current installers require signed provenance at promotion.
 
 For managed upgrades, verify the downloaded manifest against that trusted digest and the client bundle against the manifest. Extract into an empty directory, stage `bin/` beside the hub configuration and follow [the upgrade order](../MIGRATION.md#upgrade-order). For a manual macOS or Windows worker, install the matching Linux binary beside the worker as `hydra-relay-linux`. Follow [INSTALL.md](../INSTALL.md) to enroll and check the worker.
 
 ## Static website
 
 Serve the `docs/` directory with `index.html` as its entry point. The homepage and interactive reference work offline, without a build, hub connection or provider credentials. Publish only the static files. Never serve a Hydra installation or its data directory as the website.
+
+### Maintain the guides
+
+The [docs site](https://minusxai.github.io/hydra/docs/index.html) uses the Markdown in this repository, the templates in [scripts/docs](../scripts/docs), and the shared styles and scripts in [docs/docs](docs). Edit the sources, then regenerate the HTML and search index from the repository root. Use Python 3.10 or newer with a virtual environment outside the repository.
+
+```sh
+python3 -m venv /tmp/hydra-guides
+/tmp/hydra-guides/bin/pip install --require-hashes -r scripts/docs/requirements.txt
+/tmp/hydra-guides/bin/python scripts/update-docs.py
+python3 test/docs.py
+scripts/test-dashboard.sh
+```
+
+Open `docs/docs/index.html` directly. Check that your changes work on mobile and desktop. Commit the regenerated pages and index alongside their sources. CI checks for stale guides, broken relative links, search behavior and every supported runner selection.

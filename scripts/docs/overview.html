@@ -1,0 +1,27 @@
+<p class="lead">Run GitHub Actions on computers you already own. Hydra registers a fresh runner for each job and lets you set how much CPU, memory and disk each machine can share.</p>
+<a class="start" href="runner.html">
+<div><h2 id="first-job">Run your first job</h2>
+<p>Pick your machine and workflow OS. Get matching setup commands and a workflow for a trusted private repository.</p>
+<b>Set up a runner →</b></div>
+<svg viewBox="0 0 218 166" fill="none" aria-hidden="true">
+<g stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M27 83h45q11 0 11-11V35q0-11 11-11h36m-47 48v59q0 11 11 11h36m-47-59h47" opacity=".5"/>
+<circle cx="31" cy="83" r="22" fill="var(--blue)"/><path d="m27 75 12 8-12 8z" stroke="white" fill="white"/>
+<rect x="130" y="5" width="73" height="36" rx="7" fill="var(--paper)"/>
+<path d="M141 17h29m-29 11h17"/><circle cx="192" cy="23" r="3" fill="currentColor"/>
+<rect x="133" y="62" width="66" height="40" rx="5" fill="var(--paper)"/><path d="M126 102h80l-5 6h-70zM147 75l7 6-7 6m13 0h10"/>
+<rect x="130" y="125" width="73" height="34" rx="8" fill="var(--paper)"/>
+<path d="M130 137h73m-60 11h10m7 0h6"/><circle cx="192" cy="148" r="2" fill="currentColor"/>
+</g></svg></a>
+<h2 id="paths">Choose your next step</h2>
+<div class="paths">
+<a href="install.html#add-a-device"><b>Add another machine</b><span>Join your hub and check that a worker is online.</span></a>
+<a href="workflow.html"><b>Run a Hydra workflow</b><span>Split a build across nodes and reuse files between jobs.</span></a>
+<a href="integrations.html"><b>Connect tools and services</b><span>Check a GitLab merge request or share a PostgreSQL instance.</span></a>
+<a href="troubleshooting.html"><b>Find out why a job is queued</b><span>Check runner labels, available resources and connectivity.</span></a>
+</div>
+<h2 id="placement">Who assigns the job?</h2>
+<p>For a <a href="runner.html">self-hosted runner</a>, GitHub picks a machine that matches your workflow labels. If every match is busy, the job waits in GitHub Actions.</p>
+<p>For a <a href="workflow.html">Hydra workflow</a>, your hub chooses a node with the required tools and free capacity. You can explicitly enable <a href="workflow.html#whole-pr-overflow">GitHub-hosted overflow</a> for eligible work. Hosted jobs can incur charges.</p>
+<h2 id="trust">Before you connect a repository</h2>
+<p>Only run code you trust on enrolled machines. Keep the hub private, review who can submit changes and read the <a href="security.html">security guide</a> before granting access.</p>

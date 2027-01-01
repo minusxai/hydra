@@ -67,3 +67,12 @@ for name in index state-model; do
   } > "$tmp/$name.html"
   run_page "$name" check
 done
+
+# Exercise the generated runner page with its actual search data and scripts.
+cp docs/docs/*.js docs/docs/guide.css "$tmp/"
+{
+  sed '/^<\/body>/,$d' docs/docs/runner.html
+  cat test/docs.browser.html
+  echo '</body></html>'
+} > "$tmp/runner.html"
+run_page runner check

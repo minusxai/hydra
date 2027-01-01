@@ -1,0 +1,57 @@
+<p class="lead">Run a job on one computer using a trusted private GitHub repository you administer. Start with two terminals and a machine connected to Tailscale.</p>
+<h2 id="choose">Choose your machine and workflow</h2>
+<div class="choices">
+<label>Your machine<select id="host">
+<option value="mac">Apple Silicon Mac</option><option value="intel">Intel Mac</option>
+<option value="linux">Linux</option><option value="win">Windows x64</option>
+</select></label>
+<label>Workflow OS<select id="os"><option value="linux">Linux</option></select></label>
+</div>
+<noscript>These instructions show a Linux job on an Apple Silicon Mac. See <a href="../index.html#install">all platforms</a> or enable JavaScript to change these commands.</noscript>
+<div aria-live="polite">
+<p data-os="linux">Each job gets a fresh Linux container matching the Docker engine’s CPU architecture. Allow 1 CPU, 2 GiB RAM and 1 GiB disk plus space for images.</p>
+<p data-os="macos" hidden>Each job gets an internet-connected Tart VM on Apple Silicon. Reserve at least 2 CPUs, 4 GiB RAM and 4 GiB disk. The VM occupies the worker exclusively.</p>
+<p data-os="windows" hidden>Each job runs as the signed-in Windows user. Reserve 1 CPU, 2 GiB RAM and 4 GiB disk. <strong>Use a dedicated non-admin account.</strong> Job Objects clean up processes but jobs can access that account’s files and credentials.</p>
+</div>
+<aside class="note">Only run code you trust, including pull requests. All runners have outbound internet access. Review <a href="security.html">who can submit work</a> before connecting a repository.</aside>
+<h2 id="install">1. Install Hydra</h2>
+<p>Install GitHub CLI, sign in to Tailscale and start a Linux Docker engine. Enrollment needs Docker for all three workflow platforms. Using NetBird? Follow the <a href="network.html">network guide</a> for the alternate hub and join flags.</p>
+<p data-host="win" hidden>Use PowerShell and Docker Desktop in Linux container mode or Docker inside the default WSL distribution.</p>
+<pre><code id="install-cmd">curl -fsSL https://minusxai.github.io/hydra/install.sh | sh &amp;&amp; export PATH="$HOME/.hydra/bin:$PATH"</code></pre>
+<p>Check <code>hydra --version</code> and <code>docker info</code>.<span data-host="win" hidden> For Docker inside WSL, run <code>wsl --exec docker info</code> in PowerShell instead.</span> See <a href="install.html#verify-a-manual-download">verify downloads</a> to check the signed provenance.</p>
+<h2 id="start">2. Start the hub</h2>
+<p data-host="mac intel">If the Tailscale Mac app’s CLI is missing from your PATH, append <code>--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale</code> to both setup commands for the hub and join steps.</p>
+<p>Run in the first terminal. Leave it open and note the hub’s private IP address.</p>
+<pre><code id="hub-cmd">mkdir -p -m 700 ~/hydra-local
+cd ~/hydra-local
+hydra setup hub
+hydra hub</code></pre>
+<h2 id="register">3. Register the runner</h2>
+<p>In a second terminal replace <code>HUB_IP</code> with the address above and <code>OWNER/REPO</code> with your private repository. Skip <code>gh auth login</code> if the worker’s OS user is already signed in with repository admin access.</p>
+<p data-os="macos" hidden>Before running <code>hydra tart-setup</code>, decide whether the VM needs Xcode. If it does, <a href="install.html#optional-runtimes">review the SDK license</a> and add <code>--xcode --accept-license=ID</code> with the agreement ID only after accepting it. The command below builds a base without Xcode.</p>
+<pre><code id="worker-cmd">export PATH="$HOME/.hydra/bin:$PATH"
+cd ~/hydra-local
+gh auth login
+hydra setup join HUB_IP
+hydra setup runner OWNER/REPO --os linux
+hydra worker</code></pre>
+<div data-os="macos" hidden>
+<p>Merge the printed <code>tart</code> block into <code>config-worker.json</code>. In <code>config-hub.json</code>, add <code>"guest": {"cpu": 2, "ram": 4}</code> inside <code>devices.local</code> and restart the hub in the first terminal. Continue in the second.</p>
+<pre><code>hydra setup runner OWNER/REPO --os macos
+hydra worker</code></pre>
+</div>
+<p>Look under <strong>Settings → Actions → Runners</strong> for an idle runner with a name starting with <code>hydra-</code>.</p>
+<h2 id="workflow">4. Run a test job</h2>
+<p>Save this as <code>.github/workflows/hello.yml</code> on the repository’s default branch. Include the OS label on every job before mixing runner platforms.</p>
+<pre><code id="workflow-yaml">name: Hello Hydra
+on: workflow_dispatch
+permissions: {}
+jobs:
+  hello:
+    runs-on: [self-hosted, hydra, linux]
+    steps:
+      - run: uname -sm</code></pre>
+<p>Choose <strong>Actions → Hello Hydra → Run workflow</strong>. Open the job and confirm the runner name under <strong>Set up job</strong>. Expect <span id="expected">Linux and the Docker engine architecture</span> in the step output.</p>
+<h2 id="verify">5. Check replacement or stop</h2>
+<p>After the job finishes, Hydra removes its registration and starts a fresh listener. Each worker has one slot. If the job stays queued, <a href="troubleshooting.html">check the labels and worker status</a>.</p>
+<p>To disable the slot, run <code>hydra setup runner off</code> from the worker directory and let active work finish.</p>

@@ -90,6 +90,14 @@ jobs:
         run: |
           python3 scripts/update-state-model.py
           git diff --exit-code -- docs/state-model.html
+      - name: Build the guides and check navigation
+        run: |
+          python3 -m venv "$RUNNER_TEMP/docs"
+          "$RUNNER_TEMP/docs/bin/pip" install --require-hashes -r scripts/docs/requirements.txt
+          "$RUNNER_TEMP/docs/bin/python" scripts/update-docs.py
+          python3 test/docs.py
+          git diff --exit-code -- docs/docs
+          test -z "$(git ls-files --others --exclude-standard docs/docs)"
       - name: Run headless dashboard fixture checks
         shell: bash
         run: scripts/test-dashboard.sh

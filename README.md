@@ -1,6 +1,6 @@
 # Hydra
 
-[Homepage](https://minusxai.github.io/hydra/) · [Install](#install-hydra) · [Security](SECURITY.md) · [Contribute](CONTRIBUTING.md) · [Releases](https://github.com/minusxai/hydra/releases)
+[Homepage](https://minusxai.github.io/hydra/) · [Docs](https://minusxai.github.io/hydra/docs/index.html) · [Install](#install-hydra) · [Security](SECURITY.md) · [Contribute](CONTRIBUTING.md) · [Releases](https://github.com/minusxai/hydra/releases)
 
 **Turn idle computers into GitHub Actions runners.** Run jobs from a trusted private repository on hardware you already own using zero GitHub-hosted minutes. Jobs default to a fresh Linux Docker container on any host, with optional macOS Tart VMs on Apple Silicon and native Windows x64 runners.
 
@@ -35,13 +35,15 @@ curl -fsSL https://minusxai.github.io/hydra/install.sh | sh && export PATH="$HOM
 Invoke-RestMethod https://minusxai.github.io/hydra/install.ps1 | Invoke-Expression
 ```
 
-Run `hydra --version` to check for `hydra 0.4.0`. The [shell](docs/install.sh) and [PowerShell](docs/install.ps1) installers check a pinned SHA-256 digest of the release manifest, then verify each archive and put the CLI in `~/.hydra/bin` for your user. No compiler or admin access is needed. In each new terminal, run `export PATH="$HOME/.hydra/bin:$PATH"` or, in PowerShell, `$env:Path = "$HOME\.hydra\bin;$env:Path"`. You can also add that directory to your user PATH once.
+Run `hydra --version` to check for `hydra 0.4.1`. The [shell](docs/install.sh) and [PowerShell](docs/install.ps1) installers check a pinned SHA-256 digest of the release manifest, then verify each archive and put the CLI in `~/.hydra/bin` for your user. No compiler or admin access is needed. In each new terminal, run `export PATH="$HOME/.hydra/bin:$PATH"` or, in PowerShell, `$env:Path = "$HOME\.hydra\bin;$env:Path"`. You can also add that directory to your user PATH once.
 
 Upgrading? Follow the [upgrade order](MIGRATION.md#upgrade-order) and stop running Hydra processes before reinstalling.
 
-Prefer a manual install? [Download the archive and checksums](https://github.com/minusxai/hydra/releases/tag/v0.4.0) and follow the [verification instructions](INSTALL.md#verify-a-manual-download). The binaries are unsigned. On macOS and Windows, the installers also stage the Linux relay beside the CLI for Docker jobs. On a Mac the installer uses the active Linux Docker engine’s architecture, falling back to the Mac’s own CPU. Windows assumes an x64 engine. For other configurations see [manual relay setup](INSTALL.md#linux-relay-and-windows-handling). [Joining an existing hub](INSTALL.md) and starting background services are separate steps.
+Prefer a manual install? [Download the archive and checksums](https://github.com/minusxai/hydra/releases/tag/v0.4.1) and follow the [verification instructions](INSTALL.md#verify-a-manual-download). GitHub Actions signs the build provenance with Sigstore. The binaries lack Apple Developer ID and Windows Authenticode signatures. On macOS and Windows, the installers also stage the Linux relay beside the CLI for Docker jobs. On a Mac the installer uses the active Linux Docker engine’s architecture, falling back to the Mac’s own CPU. Windows assumes an x64 engine. For other configurations see [manual relay setup](INSTALL.md#linux-relay-and-windows-handling). [Joining an existing hub](INSTALL.md) and starting background services are separate steps.
 
 ## Run your first GitHub Actions job
+
+[Choose your host and workflow OS](https://minusxai.github.io/hydra/docs/runner.html) to get the matching commands and YAML.
 
 Use a **private GitHub repository you administer**. Only run code you trust, including code from pull requests. Every GitHub-assigned runner needs outbound internet access.
 
@@ -54,13 +56,13 @@ Use a **private GitHub repository you administer**. Only run code you trust, inc
 In the terminal where you installed Hydra, start the hub. Leave it running and note the address printed by setup.
 
 ```sh
-mkdir -m 700 ~/hydra-local
+mkdir -p -m 700 ~/hydra-local
 cd ~/hydra-local
 hydra setup hub
 hydra hub
 ```
 
-In PowerShell, replace `mkdir -m 700 ~/hydra-local` with `New-Item -ItemType Directory -Path "$HOME/hydra-local"`.
+In PowerShell, replace `mkdir -p -m 700 ~/hydra-local` with `New-Item -ItemType Directory -Force -Path "$HOME/hydra-local" | Out-Null`.
 
 In a second terminal, [put Hydra on PATH](#install-hydra). Replace `HUB_IP` with that address and `OWNER/REPO` with your private repository. Run `gh auth login` as the worker’s OS user with **admin** access to that repository, and keep `gh` on the worker service’s `PATH` (not only in an interactive shell). Skip login if that user is already signed in to GitHub.com. On a [packaged client](INSTALL.md#optional-runtimes), run `setup runner` from `~/.hydra/client` with `./current/hydra` (or `$HOME\.hydra\client` with `.\current\hydra.exe` in PowerShell).
 

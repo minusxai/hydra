@@ -2,8 +2,8 @@
 # when the script is piped to Invoke-Expression in a PowerShell session.
 & {
     $ErrorActionPreference = 'Stop'
-    $version = '0.4.0'
-    $manifestSha256 = '414c022686434913564735697b5d22931b1513d6e4ab495d5465105d7f8f41e9'
+    $version = '0.4.1'
+    $manifestSha256 = '3bbf8cf83a5d6f9536b8d25949225ced6cf2cf1d16f0147d366fa1a54e407a1c'
     $base = "https://github.com/minusxai/hydra/releases/download/v$version"
     $arch = $env:PROCESSOR_ARCHITEW6432
     if (!$arch) { $arch = $env:PROCESSOR_ARCHITECTURE }

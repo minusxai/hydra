@@ -34,9 +34,10 @@
   </a>
   <nav aria-label="Primary">
     <a href="#install">Install</a>
+    <a class="nav-docs" href="docs/index.html">Docs</a>
     <a href="#integrations">CI options</a>
     <a href="#resources">Beyond CI</a>
-    <a href="state-model.html">Architecture</a>
+    <a href="docs/architecture.html">Architecture</a>
     <a class="nav-repo" href="https://github.com/minusxai/hydra">GitHub</a>
   </nav>
 </header>
@@ -48,6 +49,7 @@
       <p class="lead">Save GitHub-hosted minutes with hardware you already own. Run Linux containers on any host, build in a fresh macOS VM on Apple Silicon, or run native Windows x64 jobs.</p>
       <div class="actions">
         <a class="primary" href="#install">Install Hydra</a>
+        <a class="secondary" href="docs/index.html">Read docs</a>
         <a class="secondary" href="#workflow">See example YAML</a>
       </div>
       <ul class="facts" aria-label="Runner requirements">
@@ -118,27 +120,30 @@
   <section class="band split" id="install" aria-labelledby="install-title">
     <div class="band-intro">
       <h2 id="install-title">Install Hydra, then set up a runner.</h2>
-      <p>Install Hydra on macOS, Linux or Windows x64. The binaries need no Rust, Git or C compiler.</p>
+      <p>Choose <strong>this machine’s host OS</strong> to install Hydra on macOS, Linux or Windows x64. The binaries need no Rust, Git or C compiler.</p>
       <p>To run Actions, choose a trusted private repository you administer. Install the GitHub CLI (<code>gh</code>), sign in to Tailscale and start a Linux Docker engine for enrollment.</p>
-      <p>Only Linux jobs need Docker after enrollment. Each Linux runner uses 1 CPU, 2 GiB of RAM and 1 GiB of disk plus image space.</p>
+      <p>By default, <code>hydra setup runner OWNER/REPO</code> registers a <strong>Linux</strong> workflow runner in Docker on any host (1 CPU, 2 GiB of RAM and 1 GiB of disk plus image space). Only Linux jobs need Docker after enrollment. Choose a workflow OS in the runner guide to get the matching commands.</p>
       <div class="doc-links">
-        <a href="https://github.com/minusxai/hydra/blob/main/README.md#run-your-first-github-actions-job">Full runner guide</a>
-        <a href="https://github.com/minusxai/hydra/blob/main/INSTALL.md">Add another machine</a>
-        <a href="https://github.com/minusxai/hydra/blob/main/docs/network.md">Use NetBird</a>
-        <a href="https://github.com/minusxai/hydra/blob/main/SECURITY.md">Security model</a>
+        <a href="docs/runner.html">Interactive runner setup</a>
+        <a href="docs/install.html">Add another machine</a>
+        <a href="docs/network.html">Use NetBird</a>
+        <a href="docs/security.html">Security model</a>
       </div>
     </div>
     <ol class="steps">
       <li class="install-step">
-        <p><strong>Install the CLI</strong> for your user.</p>
+        <p><strong>Install the CLI</strong> for your user by selecting this machine’s host OS.</p>
         <div class="install-box" id="install-box">
           <div class="install-bar">
-            <div class="choices install-switcher" role="group" aria-label="Choose your operating system">
-              <button type="button" aria-pressed="true" data-install-os="macos">macOS</button>
-              <button type="button" aria-pressed="false" data-install-os="linux">Linux</button>
-              <button type="button" aria-pressed="false" data-install-os="windows">Windows</button>
+            <div class="install-bar-start">
+              <span class="switcher-label" id="install-os-label">Host OS</span>
+              <div class="choices install-switcher" role="group" aria-labelledby="install-os-label">
+                <button type="button" aria-pressed="true" data-install-os="macos">macOS</button>
+                <button type="button" aria-pressed="false" data-install-os="linux">Linux</button>
+                <button type="button" aria-pressed="false" data-install-os="windows">Windows</button>
+              </div>
             </div>
-            <a class="version-pill" href="https://github.com/minusxai/hydra/releases/tag/v0.4.0">v0.4.0</a>
+            <a class="version-pill" href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">v0.4.1</a>
           </div>
 
           <div class="install-panel" data-install-panel="macos">
@@ -153,8 +158,8 @@
             </div>
             <div class="download-row">
               <span class="download-label">Direct downloads:</span>
-              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.0/hydra-v0.4.0-darwin-arm64.tar.gz">Apple Silicon <span class="file-ext">.tar.gz</span></a>
-              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.0/hydra-v0.4.0-darwin-x64.tar.gz">Intel <span class="file-ext">.tar.gz</span></a>
+              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.1/hydra-v0.4.1-darwin-arm64.tar.gz">Apple Silicon <span class="file-ext">.tar.gz</span></a>
+              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.1/hydra-v0.4.1-darwin-x64.tar.gz">Intel <span class="file-ext">.tar.gz</span></a>
             </div>
           </div>
 
@@ -170,8 +175,8 @@
             </div>
             <div class="download-row">
               <span class="download-label">Direct downloads:</span>
-              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.0/hydra-v0.4.0-linux-x64.tar.gz">Linux x64 <span class="file-ext">.tar.gz</span></a>
-              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.0/hydra-v0.4.0-linux-arm64.tar.gz">Linux ARM64 <span class="file-ext">.tar.gz</span></a>
+              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.1/hydra-v0.4.1-linux-x64.tar.gz">Linux x64 <span class="file-ext">.tar.gz</span></a>
+              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.1/hydra-v0.4.1-linux-arm64.tar.gz">Linux ARM64 <span class="file-ext">.tar.gz</span></a>
             </div>
           </div>
 
@@ -187,16 +192,16 @@
             </div>
             <div class="download-row">
               <span class="download-label">Direct download:</span>
-              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.0/hydra-v0.4.0-win32-x64.zip">Windows x64 <span class="file-ext">.zip</span></a>
+              <a class="download-chip" href="https://github.com/minusxai/hydra/releases/download/v0.4.1/hydra-v0.4.1-win32-x64.zip">Windows x64 <span class="file-ext">.zip</span></a>
             </div>
           </div>
 
           <div class="install-footer">
             <div class="release-extras">
-              <a href="https://github.com/minusxai/hydra/releases/download/v0.4.0/hydra-v0.4.0-client-bundle.tar.gz">All platforms in one bundle</a>
-              <a href="https://github.com/minusxai/hydra/releases/download/v0.4.0/SHA256SUMS.txt">SHA256SUMS.txt</a>
+              <a href="https://github.com/minusxai/hydra/releases/download/v0.4.1/hydra-v0.4.1-client-bundle.tar.gz">All platforms in one bundle</a>
+              <a href="https://github.com/minusxai/hydra/releases/download/v0.4.1/SHA256SUMS.txt">SHA256SUMS.txt</a>
             </div>
-            <p class="unsigned-note">The installers check <code>SHA256SUMS.txt</code>. Binaries are unsigned. <a href="https://github.com/minusxai/hydra/blob/main/INSTALL.md#verify-a-manual-download">Verify a manual download</a>.</p>
+            <p class="provenance-note">The installers pin the verified <code>SHA256SUMS.txt</code> digest before checking each download. Hydra v0.4.1 ships with Sigstore-signed build provenance, without Apple or Microsoft publisher signatures. <a href="docs/install.html#verify-a-manual-download">Verify a manual download</a>.</p>
             <details class="source-option">
               <summary>Build from source</summary>
               <p>Requires Git, a current stable Rust toolchain and a host C compiler (Xcode Command Line Tools on macOS, Visual Studio C++ Build Tools on Windows, <code>cc</code> on Linux).</p>
@@ -228,7 +233,7 @@ hydra hub</code></pre>
         </div>
       </li>
       <li>
-        <p>In a second terminal, replace <code>HUB_IP</code> with the hub address and <code>OWNER/REPO</code> with your private repository. Sign in as the worker’s user. Keep <code>gh</code> on the worker’s <code>PATH</code>.</p>
+        <p>In a second terminal, replace <code>HUB_IP</code> with the hub address and <code>OWNER/REPO</code> with your private repository. Sign in as the worker’s user and keep <code>gh</code> on the worker’s <code>PATH</code>. Without <code>--os</code>, this registers a Linux workflow runner on any host OS.</p>
         <div class="shell-block" data-install-shell="posix">
           <p class="shell-label">macOS &amp; Linux</p>
           <pre><code>export PATH="$HOME/.hydra/bin:$PATH"
@@ -249,13 +254,14 @@ hydra worker</code></pre>
         </div>
         <details>
           <summary>Optional macOS or Windows runners (and packaged clients)</summary>
-          <p>Each worker offers one slot. <strong>macOS (Apple Silicon):</strong> after <code>setup join</code> (or <code>client install</code>), run <code>tart-setup</code>, merge the printed <code>tart</code> block into <code>config-worker.json</code> (restart the worker if already running), and on the hub set <code>"guest":{"cpu":2,"ram":4}</code> — or raise device <code>ram</code> to 4 GiB if <code>guest</code> is unset — in <code>config-hub.json</code> and restart the hub before enabling the runner:</p>
+          <p>Need tailored commands for your host OS and workflow OS? Open the <a href="docs/runner.html">interactive runner setup</a>.</p>
+          <p>Each worker offers one slot. <strong>macOS (Apple Silicon):</strong> after <code>setup join</code> (or <code>client install</code>), run <code>hydra tart-setup</code> (<a href="docs/install.html#optional-runtimes">choose Xcode before provisioning</a>), merge the printed <code>tart</code> block into <code>config-worker.json</code> (restart the worker if already running), and on the hub set <code>"guest":{"cpu":2,"ram":4}</code> — or raise device <code>ram</code> to 4 GiB if <code>guest</code> is unset — in <code>config-hub.json</code> and restart the hub before enabling the runner:</p>
           <pre><code>hydra tart-setup
 # Merge "tart" into config-worker.json, update config-hub.json and restart the hub, then:
 hydra setup runner OWNER/REPO --os macos</code></pre>
           <p><strong>Windows x64:</strong> runs natively as the worker’s signed-in Windows user — not a sandbox. Use a dedicated non-admin Windows account for trusted jobs only:</p>
           <pre><code>hydra setup runner OWNER/REPO --os windows</code></pre>
-          <p>On a <a href="https://github.com/minusxai/hydra/blob/main/INSTALL.md#optional-runtimes">packaged client</a>, run these from <code>~/.hydra/client</code> using <code>./current/hydra</code> (or <code>$HOME\.hydra\client</code> using <code>.\current\hydra.exe</code> in PowerShell).</p>
+          <p>On a <a href="docs/install.html#optional-runtimes">packaged client</a>, run these from <code>~/.hydra/client</code> using <code>./current/hydra</code> (or <code>$HOME\.hydra\client</code> using <code>.\current\hydra.exe</code> in PowerShell).</p>
         </details>
       </li>
       <li>
@@ -268,15 +274,19 @@ hydra setup runner OWNER/REPO --os macos</code></pre>
     <div class="split">
       <div class="band-intro">
         <h2 id="workflow-title">Pick the runner OS in your workflow.</h2>
+        <p><strong>Workflow OS is separate from host OS for Linux jobs.</strong> Any macOS, Linux or Windows x64 host can run <code>[self-hosted, hydra, linux]</code> containers. For macOS or Windows workflows, pair a matching host with <code>--os macos</code> or <code>--os windows</code> in the <a href="docs/runner.html">interactive runner setup</a>.</p>
         <p>Save this example as <code>.github/workflows/hello.yml</code> on your private repo’s default branch and choose <strong>Actions → Hello Hydra → Run workflow</strong>. Target <code>[self-hosted, hydra, linux]</code>, <code>[self-hosted, hydra, macOS]</code> or <code>[self-hosted, hydra, windows]</code> to match the runner you enabled.</p>
         <p class="notice"><strong>Migrate before mixing platforms.</strong> GitHub can send <code>[self-hosted, hydra]</code> jobs to any Hydra runner. Add <code>linux</code> to existing Linux jobs before enabling another OS.</p>
         <p>A ten-minute job on your hardware uses zero GitHub-hosted minutes. You still pay for power. <a href="https://docs.github.com/en/billing/concepts/product-billing/github-actions">GitHub storage and hosted jobs</a> can still incur charges.</p>
       </div>
       <div class="steps">
-        <div class="choices" role="group" aria-label="Choose workflow runner OS">
-          <button type="button" aria-pressed="true" data-workflow-os="linux">Linux</button>
-          <button type="button" aria-pressed="false" data-workflow-os="macos">macOS</button>
-          <button type="button" aria-pressed="false" data-workflow-os="windows">Windows</button>
+        <div class="switcher-row">
+          <span class="switcher-label" id="workflow-os-label">Workflow OS</span>
+          <div class="choices" role="group" aria-labelledby="workflow-os-label">
+            <button type="button" aria-pressed="true" data-workflow-os="linux">Linux</button>
+            <button type="button" aria-pressed="false" data-workflow-os="macos">macOS</button>
+            <button type="button" aria-pressed="false" data-workflow-os="windows">Windows</button>
+          </div>
         </div>
         <pre data-workflow-panel="linux"><code>name: Hello Hydra
 on: workflow_dispatch
@@ -358,8 +368,8 @@ jobs:
         <p>For self-hosted runners, GitHub picks a machine. If every matching runner is busy, the job waits. For Hydra to choose a machine or use optional paid overflow, connect a signed GitHub webhook and a Hydra workflow.</p>
       </div>
       <div class="doc-links">
-        <a href="https://github.com/minusxai/hydra/blob/main/docs/integrations.md">Integrations and services</a>
-        <a href="https://github.com/minusxai/hydra/blob/main/SYNTAX.md">Workflow syntax</a>
+        <a href="docs/integrations.html">Integrations and services</a>
+        <a href="docs/workflow.html">Workflow syntax</a>
       </div>
     </div>
 
@@ -454,7 +464,7 @@ jobs:
       <h2 id="resources-title">Beyond GitHub Actions</h2>
       <p>You can also send work directly to Hydra. Its private hub picks a machine, tracks resources and shows progress on a dashboard. These jobs use Hydra’s own queue.</p>
       <div class="doc-links">
-        <a href="https://github.com/minusxai/hydra/blob/main/docs/architecture.md">Read architecture guide</a>
+        <a href="docs/architecture.html">Read architecture guide</a>
         <a href="state-model.html">Open interactive state machine</a>
       </div>
     </div>
@@ -483,7 +493,7 @@ jobs:
       <h2 id="verification-title">How Hydra handles lost contact</h2>
       <p>For jobs in its own queue, Hydra keeps the reservation. When the worker reconnects, it can report what happened to the same job. A delayed message from an earlier step can’t finish it by mistake.</p>
       <div class="doc-links">
-        <a href="https://github.com/minusxai/hydra/blob/main/docs/verification.md">Release validation matrix</a>
+        <a href="docs/verification.html">Release validation matrix</a>
         <a href="https://github.com/minusxai/hydra/tree/main/scheduler/proofs">Lean 4 proofs and axiom audit</a>
       </div>
     </div>
@@ -512,11 +522,13 @@ jobs:
     <a href="https://github.com/minusxai/hydra/blob/main/LICENSE">MIT licensed</a>
   </div>
   <nav class="footer-links" aria-label="Documentation and source">
+    <a href="docs/index.html">Docs</a>
+    <a href="docs/runner.html">Runner setup</a>
     <a href="state-model.html">Interactive state machine</a>
-    <a href="https://github.com/minusxai/hydra/blob/main/docs/architecture.md">Architecture</a>
-    <a href="https://github.com/minusxai/hydra/blob/main/docs/integrations.md">Integrations</a>
-    <a href="https://github.com/minusxai/hydra/blob/main/docs/verification.md">Verification</a>
-    <a href="https://github.com/minusxai/hydra/blob/main/SECURITY.md">Security</a>
+    <a href="docs/architecture.html">Architecture</a>
+    <a href="docs/integrations.html">Integrations</a>
+    <a href="docs/verification.html">Verification</a>
+    <a href="docs/security.html">Security</a>
     <a href="https://github.com/minusxai/hydra">Source on GitHub</a>
   </nav>
 </footer>

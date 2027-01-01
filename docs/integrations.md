@@ -11,7 +11,7 @@ An integration translates between Hydra and another system. A service is a runni
 | GitHub PR or GitLab MR lookup | Operator | Resolve a revision and optionally submit a local workflow once. |
 | [Network identity](network.md) | Operator | Enroll and verify peers through Tailscale or NetBird. |
 
-### GitHub-assigned Actions runner boundaries
+## GitHub-assigned Actions runner boundaries
 
 `setup runner OWNER/REPO [--os linux|macos|windows]` is GitHub-only (it does not change Hydra’s own workflow parser) and enables one single-use runner slot per worker. Run it from the worker directory containing `config-worker.json` (on packaged clients: `~/.hydra/client` with `./current/hydra`, or `$HOME\.hydra\client` with `.\current\hydra.exe` in PowerShell) after `gh auth login` as the worker’s OS user with **admin** access to the trusted private repository, keeping `gh` on the worker service’s `PATH`. Enrollment (`hydra setup join` / `client install`) still requires a Linux Docker engine, while at runtime only `--os linux` runs inside Docker. All runner modes have outbound internet access and are for trusted private repositories only:
 
