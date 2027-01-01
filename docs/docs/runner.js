@@ -33,25 +33,23 @@ function renderRunner() {
   os.setAttribute('title', name)
 }
 
-function selectHost() {
+function selectHost(workflowOS = 'linux') {
   const choices = ['linux']
   if (host.value === 'mac') choices.push('macos')
   if (host.value === 'win') choices.push('windows')
   os.replaceChildren(...choices.map(key => new Option(platforms[key][0], key)))
+  os.value = workflowOS
   os.disabled = choices.length === 1
   renderRunner()
 }
-host.addEventListener('change', selectHost)
+host.addEventListener('change', () => selectHost())
 os.addEventListener('change', renderRunner)
 function selectPlatform(search) {
   const requested = new URLSearchParams(search).get('os')
-  if (requested !== 'windows' && requested !== 'macos') return
+  // Unqualified results index the static Linux example on an Apple Silicon Mac.
   host.value = requested === 'windows' ? 'win' : 'mac'
-  selectHost()
-  os.value = requested
-  renderRunner()
+  selectHost(requested === 'windows' || requested === 'macos' ? requested : 'linux')
 }
-selectHost()
 selectPlatform(location.search)
 // Following a result within this page can change just the fragment, without a reload.
 document.querySelector('#results').addEventListener('click', event => {
