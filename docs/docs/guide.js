@@ -91,6 +91,21 @@
     }
   })
 
+  // Keep short examples out of the tab order. Long examples and tables need
+  // keyboard focus for horizontal scrolling, including after platform changes.
+  const scrollRegions = document.querySelectorAll('pre > code, article table')
+  function updateScrollFocus() {
+    for (const el of scrollRegions) {
+      if (el.scrollWidth > el.clientWidth) el.tabIndex = 0
+      else el.removeAttribute('tabindex')
+    }
+  }
+  window.addEventListener('resize', updateScrollFocus)
+  new MutationObserver(updateScrollFocus).observe(document.querySelector('article'), {
+    childList: true, subtree: true,
+  })
+  window.addEventListener('load', updateScrollFocus)
+
   for (const code of document.querySelectorAll('pre > code')) {
     const button = document.createElement('button')
     button.className = 'copy'

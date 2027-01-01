@@ -11,6 +11,8 @@ window.addEventListener('load', async () => {
     get(id).dispatchEvent(new Event('change'))
   }
   try {
+    assert(get('search').getAttribute('aria-label') === get('search').querySelector('span').textContent,
+      'Search must be accessible by its visible label')
     const combinations = {mac: ['linux', 'macos'], win: ['linux', 'windows'], intel: ['linux'], linux: ['linux']}
     let clipboard
     Object.defineProperty(navigator, 'clipboard', {value: {writeText: text => { clipboard = text }}})
@@ -27,6 +29,7 @@ window.addEventListener('load', async () => {
           assert(guide.includes('--xcode --accept-license=ID') &&
             guide.indexOf('--xcode') < guide.indexOf('gh auth login\nhydra setup join'), 'Explain Xcode before provisioning')
         }
+        await Promise.resolve() // Let the guide update focus after replacing command text.
         const commands = [...document.querySelectorAll('pre code')].filter(el => el.offsetHeight)
         const commandText = commands.map(el => el.textContent).join('\n')
         assert(commandText.includes('hydra setup runner OWNER/REPO --os ' + os), 'Wrong runner')
@@ -36,6 +39,7 @@ window.addEventListener('load', async () => {
         assert(get('workflow-yaml').textContent.includes('[self-hosted, hydra, ' + label + ']'), 'Wrong YAML')
         assert(commandText.includes('shell: cmd') === (os === 'windows'), 'Wrong workflow shell')
         for (const block of commands) {
+          assert((block.scrollWidth > block.clientWidth) === (block.tabIndex === 0), 'Command keyboard focus')
           block.nextElementSibling.click()
           await Promise.resolve()
           assert(clipboard === block.textContent.trimEnd(), 'Stale copied command')
