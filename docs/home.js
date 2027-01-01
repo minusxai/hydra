@@ -21,6 +21,119 @@ for (const button of buttons) {
   })
 }
 
+function detectInstallPlatform(nav = navigator) {
+  const hint = [
+    nav && nav.userAgentData && nav.userAgentData.platform,
+    nav && nav.platform,
+    nav && nav.userAgent,
+  ]
+    .filter(Boolean)
+    .join(' ')
+  if (/\b(windows|win32|win64|wow64)\b/i.test(hint)) return 'windows'
+  if (/\b(mac\s*os|macos|macintosh|macintel|macppc|mac68k|darwin)\b/i.test(hint)) return 'macos'
+  if (/\b(linux|x11)\b/i.test(hint)) return 'linux'
+  return 'macos'
+}
+
+async function copyInstallCommand(text, codeEl) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    } catch {
+      // Fall through to selection copy below.
+    }
+  }
+  const helper = document.createElement('textarea')
+  helper.value = text
+  helper.setAttribute('readonly', '')
+  helper.style.position = 'fixed'
+  helper.style.top = '0'
+  helper.style.left = '0'
+  helper.style.opacity = '0'
+  helper.style.pointerEvents = 'none'
+  document.body.appendChild(helper)
+  helper.select()
+  let copied = false
+  try {
+    copied = document.execCommand('copy')
+  } catch {
+    copied = false
+  }
+  helper.remove()
+  if (!copied && codeEl && window.getSelection) {
+    const range = document.createRange()
+    range.selectNodeContents(codeEl)
+    const selection = window.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(range)
+  }
+  return copied
+}
+
+const installSection = document.getElementById('install')
+const installBox = document.getElementById('install-box')
+const installButtons = document.querySelectorAll('[data-install-os]')
+const installPanels = document.querySelectorAll('[data-install-panel]')
+const installShells = document.querySelectorAll('[data-install-shell]')
+const installNotes = document.querySelectorAll('[data-install-note]')
+const copyLive = document.querySelector('[data-copy-live]')
+
+if (installSection && installBox && installButtons.length) {
+  const selectInstallPlatform = os => {
+    const target = ['macos', 'linux', 'windows'].includes(os) ? os : 'macos'
+    const shell = target === 'windows' ? 'windows' : 'posix'
+    for (const button of installButtons) {
+      button.setAttribute('aria-pressed', String(button.dataset.installOs === target))
+    }
+    for (const panel of installPanels) {
+      panel.hidden = panel.dataset.installPanel !== target
+    }
+    for (const block of installShells) {
+      block.hidden = block.dataset.installShell !== shell
+    }
+    for (const note of installNotes) {
+      note.hidden = note.dataset.installNote !== target
+    }
+  }
+
+  installBox.dataset.enhanced = 'true'
+  installSection.dataset.installEnhanced = 'true'
+  selectInstallPlatform(detectInstallPlatform())
+
+  for (const button of installButtons) {
+    button.addEventListener('click', () => {
+      selectInstallPlatform(button.dataset.installOs)
+    })
+  }
+
+  for (const copyButton of installBox.querySelectorAll('[data-copy-cmd]')) {
+    let resetTimer = null
+    copyButton.addEventListener('click', async () => {
+      const box = copyButton.closest('.command-box')
+      const codeEl = box && box.querySelector('[data-copy-target]')
+      if (!codeEl) return
+      const text = codeEl.textContent.trim()
+      const copied = await copyInstallCommand(text, codeEl)
+      if (resetTimer) clearTimeout(resetTimer)
+      if (copied) {
+        copyButton.textContent = 'Copied'
+        copyButton.dataset.copied = 'true'
+        if (copyLive) copyLive.textContent = 'Copied install command.'
+      } else {
+        copyButton.textContent = 'Selected'
+        delete copyButton.dataset.copied
+        if (copyLive) copyLive.textContent = 'Selected install command to copy.'
+      }
+      resetTimer = setTimeout(() => {
+        copyButton.textContent = 'Copy'
+        delete copyButton.dataset.copied
+        resetTimer = null
+      }, 1800)
+    })
+  }
+}
+
 const workflowButtons = document.querySelectorAll('[data-workflow-os]')
 const workflowPanels = document.querySelectorAll('[data-workflow-panel]')
 for (const button of workflowButtons) {

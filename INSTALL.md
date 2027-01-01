@@ -1,5 +1,7 @@
 # Add a Hydra device
 
+Starting your first hub or running Hydra manually? [Install the standalone CLI](README.md#install-hydra). The steps below enroll a managed worker with an existing hub.
+
 The installer, worker and service manager commands use the same Hydra executable. No host Node.js or npm installation is required. Only approve devices you trust to run commands and administer the fleet.
 
 Hydra verifies peer identity through the local VPN daemon rather than trusting raw LAN or WireGuard IP addresses:
@@ -129,3 +131,27 @@ Install the worker files directly from the same release on this peer. Set `"infe
 - **NetBird:** Set `"workerOnly": true` on the hub device entry.
 
 This allows jobs, model services and volumes on the pinned peer while restricting its direct hub connection to worker reports only. Dashboard access follows the private alias policy (Tailscale only). Repository checkout requires a separate grant. Verify Docker and the runtime image before enabling the device. Install the matching worker release (including `hydra-relay-linux` on macOS/Windows), remove `inferenceOnly` from `config-worker.json`, and set `docker` and `args` to the local Docker executable and argument array. Keep existing model settings. Restart the hub and worker, then check the architecture and test a volume.
+
+## Verify a manual download
+
+Open [Hydra v0.4.0](https://github.com/minusxai/hydra/releases/tag/v0.4.0). Save `SHA256SUMS.txt` and the [archive for your OS and CPU](docs/release.md#validate-without-publishing) in a new directory. Check the exact filename before extracting. The binaries are unsigned. The checksums detect corruption and rely on the same trusted release source.
+
+On macOS or Linux, substitute your archive name. Use `sha256sum` in place of `shasum -a 256` on Linux if needed.
+
+```sh
+file=hydra-v0.4.0-darwin-arm64.tar.gz
+awk -v name="$file" '$2 == name' SHA256SUMS.txt | shasum -a 256 -c - &&
+  tar -xzf "$file" && ./hydra --version
+```
+
+On Windows x64, use PowerShell.
+
+```powershell
+$file = 'hydra-v0.4.0-win32-x64.zip'
+$hash = (Get-FileHash -Algorithm SHA256 $file).Hash
+if ((Get-Content SHA256SUMS.txt) -notcontains "$hash  $file") { throw 'Checksum mismatch' }
+Expand-Archive $file -DestinationPath .\hydra-release
+.\hydra-release\hydra.exe --version
+```
+
+For a hub serving managed clients, verify `hydra-v0.4.0-client-bundle.tar.gz` the same way. Extract it into an empty directory with `tar -xzf hydra-v0.4.0-client-bundle.tar.gz`. Copy its `bin/` directory beside `config-hub.json`. The bundle contains all five executables and the MIT license. For a manual macOS or Windows worker, see the [Linux relay requirements](#linux-relay-and-windows-handling). Follow the [upgrade order](MIGRATION.md#upgrade-order) before replacing a running installation.
