@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Workflow syntax · Hydra Docs</title>
+<title>Hydra workflow syntax · Hydra Docs</title>
 <link rel="canonical" href="https://minusxai.github.io/hydra/docs/workflow.html">
 <link rel="icon" href="../hydra.png">
 <link rel="stylesheet" href="guide.css">
@@ -21,11 +21,11 @@
 <body>
 <a href="#content" class="skip">Skip to content</a>
 <header><div class="top">
-<button id="menu" aria-controls="sidebar" aria-expanded="false" aria-label="Browse guides"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+<button id="menu" aria-controls="sidebar" aria-expanded="false" aria-label="Browse guides"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 <a class="brand" href="../index.html"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 5v10q0 6 6 6h16q6 0 6-6V5M20 5v30M6 35v-8q0-6 6-6m22 14v-8q0-6-6-6"/></svg>Hydra</a>
 <a class="docs" href="index.html">Docs</a>
 <a class="version" href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">v0.4.1</a>
-<button id="search" aria-label="Search documentation"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Search docs</span><kbd>/</kbd></button>
+<button id="search" aria-label="Search docs" aria-keyshortcuts="/"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Search docs</span><kbd aria-hidden="true">/</kbd></button>
 <a class="github" href="https://github.com/minusxai/hydra">GitHub ↗</a>
 </div></header>
 <div class="frame">
@@ -36,7 +36,7 @@
 <a href="concepts.html">Core concepts</a>
 <h2>Run workloads</h2>
 <a href="fleet.html">Local jobs and capacity</a>
-<a href="workflow.html" aria-current="page">Workflow syntax</a>
+<a href="workflow.html" aria-current="page">Hydra workflow syntax</a>
 <a href="integrations.html">Integrations and services</a>
 <a href="repositories.html">Repository CI</a>
 <h2>Operate</h2>
@@ -52,11 +52,13 @@
 <a href="development.html">Development and proofs</a>
 <a href="contributing.html">Contributing</a>
 <a href="release.html">Release process</a>
+<div class="mobile-links"><a href="https://github.com/minusxai/hydra">GitHub ↗</a><a href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">v0.4.1 ↗</a></div>
 </nav>
 <main id="content" tabindex="-1">
 <div class="crumb">Run workloads</div>
-<h1>Workflow syntax</h1>
+<h1>Hydra workflow syntax</h1>
 <article>
+<p>This guide covers YAML that the Hydra hub schedules on your devices. For a workflow in <code>.github/workflows/</code> assigned by GitHub Actions, use <a href="../docs/runner.html#workflow">the runner guide</a>. The syntax restrictions below apply only to Hydra-scheduled workflows.</p>
 <p>Open <strong>Workflows</strong> in the private dashboard and submit trusted YAML. This runs once on your enrolled devices. It does not enable a GitHub trigger or modify the repository’s existing CI.</p>
 <pre><code class="language-yaml">name: Parallel smoke test
 on: workflow_dispatch
@@ -402,8 +404,9 @@ Keep the hosted checks equivalent to the local checks before enabling this.</p>
 </article>
 <div class="foot"><a href="https://github.com/minusxai/hydra/blob/main/SYNTAX.md">View source ↗</a><a href="https://github.com/minusxai/hydra/issues">Report a docs issue ↗</a></div>
 <nav class="pager" aria-label="More guides"><a rel="prev" href="fleet.html"><small>Previous</small>Local jobs and capacity</a><a rel="next" href="integrations.html"><small>Next</small>Integrations and services</a></nav>
+<span id="copied" class="sr-only" role="status"></span>
 </main>
-<aside id="outline"><strong>On this page</strong>
+<aside id="outline" aria-label="On this page"><strong>On this page</strong>
 <a href="#reuse-files-across-linux-jobs">Reuse files across Linux jobs</a>
 <a href="#connect-a-service">Connect a service</a>
 <a href="#supported-subset">Supported subset</a>
@@ -415,6 +418,7 @@ Keep the hosted checks equivalent to the local checks before enabling this.</p>
 </div>
 <dialog id="finder" aria-label="Search documentation">
 <div class="input"><input id="query" type="search" placeholder="Search guides, commands and concepts" aria-label="Search guides" autocomplete="off"><button id="close">Close</button></div>
+<span id="result-count" class="sr-only" role="status"></span>
 <div id="results"></div>
 </dialog>
 </body>

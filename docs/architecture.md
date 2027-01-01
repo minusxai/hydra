@@ -15,7 +15,7 @@ Explore [the interactive state machine and Rust types](https://minusxai.github.i
 | Service | What process stays available? | `id`, `name`, `node`, `cpu`, `ram`, `lifetime`, `status`, `reserved` |
 | Volume | Where do files survive? | `id`, `name`, `node`, `status`, `disk` |
 
-A volume reserves disk on one node. Create one with `POST /api/volumes` and a body such as `{"name":"build","device":"node-1","disk":10}`. After provisioning, send `{"command":"make","volume":"<uuid>"}` to `POST /api/jobs`. The command requests its own CPU and RAM, defaults to one core and 1 GiB, and runs on the owner. Only one shell job at a time may use the volume. Ending that job leaves the files in place.
+A volume reserves disk on one node. Create one with `POST /api/volumes` and a body such as `{"name":"build","device":"node-1","disk":1}`. After provisioning, send `{"command":"make","volume":"<uuid>"}` to `POST /api/jobs`. The command requests its own CPU and RAM, defaults to one core and 1 GiB, and runs on the owner. Only one shell job at a time may use the volume. Ending that job leaves the files in place.
 
 ### Service lifetime
 

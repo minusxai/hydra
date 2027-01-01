@@ -13,9 +13,13 @@
 <p data-os="macos" hidden>Each job gets an internet-connected Tart VM on Apple Silicon. Reserve at least 2 CPUs, 4 GiB RAM and 4 GiB disk. The VM occupies the worker exclusively.</p>
 <p data-os="windows" hidden>Each job runs as the signed-in Windows user. Reserve 1 CPU, 2 GiB RAM and 4 GiB disk. <strong>Use a dedicated non-admin account.</strong> Job Objects clean up processes but jobs can access that account’s files and credentials.</p>
 </div>
-<aside class="note">Only run code you trust, including pull requests. All runners have outbound internet access. Review <a href="security.html">who can submit work</a> before connecting a repository.</aside>
+<aside class="note" aria-label="Repository security">Only run code you trust, including pull requests. All runners have outbound internet access. Review <a href="security.html">who can submit work</a> before connecting a repository.</aside>
 <h2 id="install">1. Install Hydra</h2>
-<p>Install GitHub CLI, sign in to Tailscale and start a Linux Docker engine. Enrollment needs Docker for all three workflow platforms. Using NetBird? Follow the <a href="network.html">network guide</a> for the alternate hub and join flags.</p>
+<ul>
+<li>Install GitHub CLI (<code>gh</code>) to register runners for your repository.</li>
+<li>Sign in to Tailscale so the hub can identify the worker. For NetBird, use the <a href="network.html">alternate hub and join flags</a>.</li>
+<li>Start a Linux Docker engine. Hydra checks Docker during enrollment on every platform. Only Linux jobs need it after enrollment.</li>
+</ul>
 <p data-host="win" hidden>Use PowerShell and Docker Desktop in Linux container mode or Docker inside the default WSL distribution.</p>
 <pre><code id="install-cmd">curl -fsSL https://minusxai.github.io/hydra/install.sh | sh &amp;&amp; export PATH="$HOME/.hydra/bin:$PATH"</code></pre>
 <p>Check <code>hydra --version</code> and <code>docker info</code>.<span data-host="win" hidden> For Docker inside WSL, run <code>wsl --exec docker info</code> in PowerShell instead.</span> See <a href="install.html#verify-a-manual-download">verify downloads</a> to check the signed provenance.</p>
@@ -52,6 +56,22 @@ jobs:
     steps:
       - run: uname -sm</code></pre>
 <p>Choose <strong>Actions → Hello Hydra → Run workflow</strong>. Open the job and confirm the runner name under <strong>Set up job</strong>. Expect <span id="expected">Linux and the Docker engine architecture</span> in the step output.</p>
+<h3 id="existing">Move an existing GitHub Actions job</h3>
+<p>In a trusted private repository, keep your existing triggers and steps. Replace the job’s <code>runs-on</code> line with the label list shown above. First check that the runner has the tools your steps use. A fresh runner can have fewer tools than a GitHub-hosted image.</p>
+<p data-os="linux">For example, this job checks out the repository and runs a shell test. Replace <code>test.sh</code> with your test script. Linux runners have no Docker socket, so jobs that start sibling containers need a different setup.</p>
+<pre data-os="linux"><code>name: Test repository
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: [self-hosted, hydra, linux]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: bash test.sh</code></pre>
 <h2 id="verify">5. Check replacement or stop</h2>
 <p>After the job finishes, Hydra removes its registration and starts a fresh listener. Each worker has one slot. If the job stays queued, <a href="troubleshooting.html">check the labels and worker status</a>.</p>
+<p>The hub and worker run in the foreground. Keep both terminals open while testing. For regular use, run the hub under your OS service manager with the same working directory. The <a href="install.html#what-gets-installed">managed worker installer</a> can start a worker at login. Stop the manual worker before switching and <a href="install.html#optional-runtimes">configure the runner in the managed client directory</a>.</p>
 <p>To disable the slot, run <code>hydra setup runner off</code> from the worker directory and let active work finish.</p>

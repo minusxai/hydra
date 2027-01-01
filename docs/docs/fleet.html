@@ -21,11 +21,11 @@
 <body>
 <a href="#content" class="skip">Skip to content</a>
 <header><div class="top">
-<button id="menu" aria-controls="sidebar" aria-expanded="false" aria-label="Browse guides"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+<button id="menu" aria-controls="sidebar" aria-expanded="false" aria-label="Browse guides"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 <a class="brand" href="../index.html"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 5v10q0 6 6 6h16q6 0 6-6V5M20 5v30M6 35v-8q0-6 6-6m22 14v-8q0-6-6-6"/></svg>Hydra</a>
 <a class="docs" href="index.html">Docs</a>
 <a class="version" href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">v0.4.1</a>
-<button id="search" aria-label="Search documentation"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Search docs</span><kbd>/</kbd></button>
+<button id="search" aria-label="Search docs" aria-keyshortcuts="/"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>Search docs</span><kbd aria-hidden="true">/</kbd></button>
 <a class="github" href="https://github.com/minusxai/hydra">GitHub ↗</a>
 </div></header>
 <div class="frame">
@@ -36,7 +36,7 @@
 <a href="concepts.html">Core concepts</a>
 <h2>Run workloads</h2>
 <a href="fleet.html" aria-current="page">Local jobs and capacity</a>
-<a href="workflow.html">Workflow syntax</a>
+<a href="workflow.html">Hydra workflow syntax</a>
 <a href="integrations.html">Integrations and services</a>
 <a href="repositories.html">Repository CI</a>
 <h2>Operate</h2>
@@ -52,6 +52,7 @@
 <a href="development.html">Development and proofs</a>
 <a href="contributing.html">Contributing</a>
 <a href="release.html">Release process</a>
+<div class="mobile-links"><a href="https://github.com/minusxai/hydra">GitHub ↗</a><a href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">v0.4.1 ↗</a></div>
 </nav>
 <main id="content" tabindex="-1">
 <div class="crumb">Run workloads</div>
@@ -145,20 +146,23 @@ CARGO_TARGET_DIR=&quot;$stage/target&quot; scripts/pack-client.sh &quot;$stage/b
 </tbody>
 </table>
 <p>A shell job uses a temporary memory-backed directory unless you select a volume. A volume keeps files in <code>/work</code> across jobs. Only one shell job can run on that volume at a time. A persistent service can share those files. Hydra can lend idle service CPU to jobs and throttle them as demand returns. Service RAM stays reserved.</p>
-<p>From an enrolled operator device, send <code>POST /api/volumes</code> with <code>{&quot;name&quot;:&quot;build&quot;,&quot;device&quot;:&quot;DEVICE_ID&quot;,&quot;disk&quot;:5}</code>. Use a real device ID and include the <code>X-Hydra: 1</code> header on each request. Wait for the returned volume ID to show <code>ready</code> in <code>GET /api/resources</code>, then send <code>POST /api/jobs</code> with <code>{&quot;volume&quot;:&quot;VOLUME_UUID&quot;,&quot;command&quot;:&quot;echo hello &gt; greeting&quot;,&quot;cpu&quot;:1,&quot;ram&quot;:1}</code>, substituting that ID.</p>
+<p>The default node has 2 GiB of RAM and 4 GiB of disk budget. An idle Linux Actions runner reserves both GiB of RAM. Before trying a local job, use <code>hydra setup runner off</code> in the worker directory and wait for the slot to stop, or use another node with free capacity.</p>
+<p>From an enrolled operator device, send <code>POST /api/volumes</code> with <code>{&quot;name&quot;:&quot;build&quot;,&quot;device&quot;:&quot;DEVICE_ID&quot;,&quot;disk&quot;:1}</code>. Use a real device ID and include the <code>X-Hydra: 1</code> header on each request. Wait for the returned volume ID to show <code>ready</code> in <code>GET /api/resources</code>, then send <code>POST /api/jobs</code> with <code>{&quot;volume&quot;:&quot;VOLUME_UUID&quot;,&quot;command&quot;:&quot;echo hello &gt; greeting&quot;,&quot;cpu&quot;:1,&quot;ram&quot;:1}</code>, substituting that ID.</p>
 <p>Only run trusted commands. Regular jobs run as a non-root Linux user with no network, no host mounts and a read-only root filesystem. The default Docker image provides Node 22 and a shell inside the container. A dropped connection preserves the assignment until the same worker reconnects. Avoiding automatic replays prevents duplicate side effects. A workflow job ends as failed when it passes its <a href="workflow.html#time-limits">time limit</a>, even if its worker never returns.</p>
 
 </article>
 <div class="foot"><a href="https://github.com/minusxai/hydra/blob/main/README.md">View source ↗</a><a href="https://github.com/minusxai/hydra/issues">Report a docs issue ↗</a></div>
-<nav class="pager" aria-label="More guides"><a rel="prev" href="concepts.html"><small>Previous</small>Core concepts</a><a rel="next" href="workflow.html"><small>Next</small>Workflow syntax</a></nav>
+<nav class="pager" aria-label="More guides"><a rel="prev" href="concepts.html"><small>Previous</small>Core concepts</a><a rel="next" href="workflow.html"><small>Next</small>Hydra workflow syntax</a></nav>
+<span id="copied" class="sr-only" role="status"></span>
 </main>
-<aside id="outline"><strong>On this page</strong>
+<aside id="outline" aria-label="On this page"><strong>On this page</strong>
 <a href="#start-on-one-computer">Start on one computer</a>
 <a href="#what-the-numbers-mean">What the numbers mean</a>
 </aside>
 </div>
 <dialog id="finder" aria-label="Search documentation">
 <div class="input"><input id="query" type="search" placeholder="Search guides, commands and concepts" aria-label="Search guides" autocomplete="off"><button id="close">Close</button></div>
+<span id="result-count" class="sr-only" role="status"></span>
 <div id="results"></div>
 </dialog>
 </body>

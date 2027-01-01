@@ -11,6 +11,8 @@ window.addEventListener('load', async () => {
     get(id).dispatchEvent(new Event('change'))
   }
   try {
+    assert(get('search').getAttribute('aria-label') === get('search').querySelector('span').textContent,
+      'Search must be accessible by its visible label')
     const combinations = {mac: ['linux', 'macos'], win: ['linux', 'windows'], intel: ['linux'], linux: ['linux']}
     let clipboard
     Object.defineProperty(navigator, 'clipboard', {value: {writeText: text => { clipboard = text }}})
@@ -36,6 +38,7 @@ window.addEventListener('load', async () => {
         assert(get('workflow-yaml').textContent.includes('[self-hosted, hydra, ' + label + ']'), 'Wrong YAML')
         assert(commandText.includes('shell: cmd') === (os === 'windows'), 'Wrong workflow shell')
         for (const block of commands) {
+          assert(block.scrollWidth <= block.clientWidth, 'Commands must wrap without horizontal scrolling')
           block.nextElementSibling.click()
           await Promise.resolve()
           assert(clipboard === block.textContent.trimEnd(), 'Stale copied command')
@@ -54,13 +57,18 @@ window.addEventListener('load', async () => {
     get('query').dispatchEvent(new Event('input'))
     assert(get('results').querySelector('a[href="network.html#netbird"]'), 'Missing section search result')
     for (const [term, page] of [
-      ['New-Item', 'windows#start'], ['sw_vers', 'macos#workflow'], ['shell: cmd', 'windows#workflow'],
-      ['wsl --exec', 'windows#install'], ['--xcode', 'macos#register'],
+      ['New-Item', 'host=win#start'], ['sw_vers', 'os=macos#workflow'], ['shell: cmd', 'os=windows#workflow'],
+      ['Invoke-RestMethod', 'host=win#install'], ['$env:Path', 'host=win#register'],
+      ['wsl --exec', 'host=win#install'], ['--xcode', 'os=macos#register'],
     ]) {
       get('query').value = term
       get('query').dispatchEvent(new Event('input'))
       const hit = get('results').querySelector('a[href^="runner.html"]')
-      assert(hit?.getAttribute('href') === 'runner.html?os=' + page, 'Wrong platform for ' + term)
+      if (page.startsWith('host=')) {
+        selectPlatform('?host=win')
+        assert(get('host').value === 'win' && get('os').value === 'linux', 'Host search must not opt into native execution')
+      }
+      assert(hit?.getAttribute('href') === 'runner.html?' + page, 'Wrong platform for ' + term)
     }
     document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))
     assert(!get('finder').open, 'First Escape should close search')

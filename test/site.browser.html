@@ -169,7 +169,6 @@ window.addEventListener("load", async () => {
       if (winCopyBtn.textContent === 'Selected') {
         check(window.getSelection().toString().trim() === installCases.windows.cmd, 'Fallback selects exact command text')
       }
-      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
       document.querySelector('[data-install-os="' + expectedAutoOs + '"]').click()
 
       // Shared release bundle, SHA256SUMS.txt, release tag link, provenance/signing note, and source option.
@@ -227,7 +226,13 @@ window.addEventListener("load", async () => {
         check(document.querySelectorAll('[data-workflow-os][aria-pressed="true"]').length === 1, 'One selected workflow OS')
         const visible = [...document.querySelectorAll('[data-workflow-panel]')].filter(p => !p.hidden)
         check(visible.length === 1 && visible[0].dataset.workflowPanel === os, 'Only selected OS workflow visible: ' + os)
-        const yaml = visible[0].textContent
+        const yaml = visible[0].querySelector('code').textContent
+        clipboardMode = 'ok'
+        copiedTexts.length = 0
+        visible[0].querySelector('button').click()
+        await waitTick()
+        check(copiedTexts[0] === yaml.trim(), 'Copied matching YAML for ' + os)
+        check(document.querySelector('[data-runner-hint] a').href.endsWith('?os=' + os + '#register'), 'Matching registration for ' + os)
         if (os === 'windows') check(yaml.includes('shell: cmd') && yaml.includes('run: ver'), 'Windows example respects restricted PowerShell policy')
         check(yaml.includes('name: Hello Hydra') && yaml.includes('runs-on: ' + expectedLabel), 'Standalone YAML for ' + os)
         for (const [otherOs, otherLabel] of Object.entries(workflowCases)) {
@@ -235,6 +240,7 @@ window.addEventListener("load", async () => {
         }
       }
       document.querySelector('[data-workflow-os="linux"]').click()
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
       check(workflowText.includes('[self-hosted, hydra]') && workflowText.includes('Migrate'), 'Missing label migration warning')
       check(workflowText.includes('Tart') && workflowText.includes('not a sandbox') && workflowText.includes('non-admin'), 'Missing platform safety notes')
       const platformTable = document.querySelector('.platform-table')

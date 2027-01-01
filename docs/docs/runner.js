@@ -45,9 +45,10 @@ function selectHost(workflowOS = 'linux') {
 host.addEventListener('change', () => selectHost())
 os.addEventListener('change', renderRunner)
 function selectPlatform(search) {
-  const requested = new URLSearchParams(search).get('os')
+  const params = new URLSearchParams(search)
+  const requested = params.get('os')
   // Unqualified results index the static Linux example on an Apple Silicon Mac.
-  host.value = requested === 'windows' ? 'win' : 'mac'
+  host.value = requested === 'windows' || (!requested && params.get('host') === 'win') ? 'win' : 'mac'
   selectHost(requested === 'windows' || requested === 'macos' ? requested : 'linux')
 }
 selectPlatform(location.search)

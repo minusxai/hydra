@@ -25,7 +25,7 @@ GROUPS = {
     ],
     "Run workloads": [
         ("fleet", "Local jobs and capacity", "README.md"),
-        ("workflow", "Workflow syntax", "SYNTAX.md"),
+        ("workflow", "Hydra workflow syntax", "SYNTAX.md"),
         ("integrations", "Integrations and services", "docs/integrations.md"),
         ("repositories", "Repository CI", "README.md"),
     ],
@@ -141,7 +141,7 @@ class Outline(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if "hidden" in attrs:
-            platform = "windows" if attrs.get("data-host") == "win" else attrs.get("data-os")
+            platform = attrs.get("data-host") or attrs.get("data-os")
             if platform:
                 self.variant = tag, platform
         if tag in ("h2", "h3", "h4"):
@@ -203,8 +203,9 @@ def build():
         if slug == "runner":
             # Include commands constructed by runner.js and link to the matching selection.
             for key, text in {
-                ("install", "windows"): "install.ps1",
-                ("start", "windows"): "New-Item -ItemType Directory -Force -Path Out-Null",
+                ("install", "win"): "Invoke-RestMethod install.ps1 Invoke-Expression",
+                ("start", "win"): "New-Item -ItemType Directory -Force -Path Out-Null",
+                ("register", "win"): "$env:Path",
                 ("register", "windows"): "--os windows",
                 ("workflow", "windows"): "shell: cmd ver",
                 ("workflow", "macos"): "sw_vers uname -m",
@@ -212,8 +213,9 @@ def build():
                 outline.platform_text.setdefault(key, []).append(" " + text)
             labels = {ident: label for ident, label, _ in outline.items}
             for (ident, platform), words in outline.platform_text.items():
-                name = "Windows" if platform == "windows" else "macOS"
-                search.append([f"runner.html?os={platform}#{ident}", page_title,
+                name = {"win": "Windows host", "windows": "Windows", "macos": "macOS"}[platform]
+                query = "host=win" if platform == "win" else f"os={platform}"
+                search.append([f"runner.html?{query}#{ident}", page_title,
                                f"{labels[ident]} · {name}", " ".join("".join(words).split())])
         section = next(group for group, pages in GROUPS.items() if PAGES[i] in pages)
         markup = template.substitute(

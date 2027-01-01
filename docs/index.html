@@ -122,6 +122,7 @@
       <h2 id="install-title">Install Hydra, then set up a runner.</h2>
       <p>Choose <strong>this machine’s host OS</strong> to install Hydra on macOS, Linux or Windows x64. The binaries need no Rust, Git or C compiler.</p>
       <p>To run Actions, choose a trusted private repository you administer. Install the GitHub CLI (<code>gh</code>), sign in to Tailscale and start a Linux Docker engine for enrollment.</p>
+      <p>Hydra registers a replacement after each job, tracks capacity across machines and lets you reserve resources for other work.</p>
       <p>By default, <code>hydra setup runner OWNER/REPO</code> registers a <strong>Linux</strong> workflow runner in Docker on any host (1 CPU, 2 GiB of RAM and 1 GiB of disk plus image space). Only Linux jobs need Docker after enrollment. Choose a workflow OS in the runner guide to get the matching commands.</p>
       <div class="doc-links">
         <a href="docs/runner.html">Interactive runner setup</a>
@@ -313,6 +314,7 @@ jobs:
     steps:
       - shell: cmd
         run: ver</code></pre>
+        <p data-runner-hint>Use a runner registered with <code>--os linux</code> (the default).</p>
         <p>Choose an OS with an online runner. The Windows example uses <code>cmd</code> so it also works where PowerShell scripts are restricted.</p>
       </div>
     </div>
@@ -369,7 +371,7 @@ jobs:
       </div>
       <div class="doc-links">
         <a href="docs/integrations.html">Integrations and services</a>
-        <a href="docs/workflow.html">Workflow syntax</a>
+        <a href="docs/workflow.html">Hydra workflow syntax</a>
       </div>
     </div>
 
@@ -479,7 +481,7 @@ jobs:
       </div>
       <div>
         <dt>Service</dt>
-        <dd>A process that stays available. Keep T3 or Pi running beside its files, or launch an on-demand PostgreSQL dependency that stops once the last consumer finishes.</dd>
+        <dd>A process that stays available. Keep a coding tool such as T3 or Pi running beside its files, or launch an on-demand PostgreSQL dependency that stops once the last consumer finishes.</dd>
       </div>
       <div>
         <dt>Volume</dt>
