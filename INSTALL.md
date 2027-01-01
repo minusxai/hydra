@@ -8,7 +8,7 @@ Hydra verifies peer identity against pinned provider identities rather than trus
 
 - **Tailscale (default)** — untagged devices signed in to the same Tailscale account, pinned by node ID (steps below).
 - **NetBird** — WireGuard public-key and management-server pinning. Follow the [NetBird enrollment guide](docs/network.md#netbird), then pass `--provider netbird --key 'HUB_PUBLIC_KEY'` to `hydra client install`.
-- **Direct WireGuard** (source build from `main`, not in `v0.4.1`) — pinned peer public keys on an existing dedicated OS WireGuard interface with unique private IPv4 `/32` `AllowedIPs` and strict host firewalling. Follow the [Direct WireGuard guide](docs/network.md#direct-wireguard), then pass `--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY'` (plus `--cli PATH` if needed) to `hydra client install`.
+- **Direct WireGuard** — pinned peer public keys on an existing dedicated OS WireGuard interface with unique private IPv4 `/32` `AllowedIPs` and strict host firewalling. Follow the [Direct WireGuard guide](docs/network.md#direct-wireguard), then pass `--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY'` (plus `--cli PATH` if needed) to `hydra client install`.
 
 ## Enroll a device (Tailscale)
 
@@ -30,7 +30,7 @@ On Windows x64, use PowerShell with `curl.exe` in a fresh directory. The exit ch
 curl.exe -fsSL --max-redirs 0 http://HUB_IP:8787/hydra-client/win32-x64 -o hydra.exe; if ($LASTEXITCODE -eq 0) { .\hydra.exe client install HUB_IP }
 ```
 
-For NetBird hubs, append `--provider netbird --key 'HUB_PUBLIC_KEY'` to `client install` after verifying the hub’s address and public key out of band. For direct WireGuard hubs (source build from `main`, not in `v0.4.1`), append `--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY'` (plus `--cli PATH` if using a nonstandard `wg` path or Linux wrapper) after verifying the hub’s tunnel address and public key out of band.
+For NetBird hubs, append `--provider netbird --key 'HUB_PUBLIC_KEY'` to `client install` after verifying the hub’s address and public key out of band. For direct WireGuard hubs, append `--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY'` (plus `--cli PATH` if using a nonstandard `wg` path or Linux wrapper) after verifying the hub’s tunnel address and public key out of band.
 
 The download targets are `darwin-arm64`, `darwin-x64`, `win32-x64`, `linux-x64` and `linux-arm64`. The hub operator stages built executables in `bin/TARGET/hydra` (`hydra.exe` on Windows) in the hub directory using `scripts/pack-client.sh [DEST_DIR]`. See [build instructions](README.md#build-for-a-mixed-fleet).
 
@@ -60,7 +60,7 @@ The worker runs as the current user via the host service manager and only manage
 - **Linux** — `${XDG_CONFIG_HOME:-~/.config}/systemd/user/hydra-client.service`. For headless hosts that must keep running without an active login session, enable lingering once with `loginctl enable-linger "$USER"`.
 - **Windows** — Task Scheduler task `\Hydra Client <UserSID>`.
 
-The worker retries after network outages. No public listener or GitHub credentials are needed for basic operation. The installer resolves `tailscale` or `netbird` from `PATH` or standard OS install locations (`/Applications/Tailscale.app/Contents/MacOS` on macOS, `Program Files\Tailscale` on Windows); `hydra setup` expects the network CLI on `PATH` unless `--cli PATH` is passed. For direct WireGuard on Linux where `wg` needs privileges, never run Hydra as root or with `CAP_NET_ADMIN`; pass `--cli PATH` pointing to a [narrowly restricted root-owned wrapper](docs/network.md#linux-unprivileged-wg-wrapper). Login services often start with a minimal `PATH`, so if you enable GitHub watch or Actions runners, make sure `gh` is reachable in the login service environment (not only in an interactive shell).
+The worker retries after network outages. No public listener or GitHub credentials are needed for basic operation. The installer resolves `tailscale` or `netbird` from `PATH` or standard OS install locations (`/Applications/Tailscale.app/Contents/MacOS` on macOS, `Program Files\Tailscale` on Windows); `hydra setup` expects the network CLI on `PATH` unless `--cli PATH` is passed. For direct WireGuard, [check the local reader on each machine](docs/network.md#direct-wireguard) before installing. On Linux where `wg` needs privileges, never run Hydra as root or with `CAP_NET_ADMIN`; pass `--cli PATH` pointing to a [narrowly restricted root-owned wrapper](docs/network.md#linux-unprivileged-wg-wrapper). Login services often start with a minimal `PATH`, so if you enable GitHub watch or Actions runners, make sure `gh` is reachable in the login service environment (not only in an interactive shell).
 
 ## Check, update, backups and rollback
 
@@ -88,7 +88,7 @@ During an upgrade, `client install` stops the service, moves `current/` to `prev
 ### Manual rollback and recovery
 
 - **Interrupted client upgrade.** If a crash leaves `~/.hydra/client/previous` or a stale `install.lock`, `client install` refuses to proceed until inspected. Stop the login service, confirm no `hydra worker` process is running, restore `previous/` to `current/` (or delete `previous/` if `current/` is verified working), remove the stale `install.lock`, and restart the login service.
-- **Roll back a worker.** Drain jobs, keep `config-worker.json` and `data/`, and either run `client install` using the previous compatible binary (a WireGuard-capable source build for direct WireGuard, with `--provider netbird --key 'HUB_PUBLIC_KEY'` on NetBird, or `--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY' [--cli PATH]` on direct WireGuard) or stop the login service, replace `current/hydra` (and `current/hydra-relay-linux` on macOS/Windows) from backup, and restart the service.
+- **Roll back a worker.** Drain jobs, keep `config-worker.json` and `data/`, and either run `client install` using the previous compatible binary (`v0.4.2` or later for direct WireGuard, with `--provider netbird --key 'HUB_PUBLIC_KEY'` on NetBird, or `--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY' [--cli PATH]` on direct WireGuard) or stop the login service, replace `current/hydra` (and `current/hydra-relay-linux` on macOS/Windows) from backup, and restart the service.
 - **Roll back a hub.** Stop workers and the hub, restore the previous hub binary, staged `bin/`, `config-hub.json`, and the **matching pre-upgrade SQLite database backup** (an older hub cannot read a newer checkpoint format). Roll workers back to the same release before reconnecting.
 
 ### Uninstall and revoke
@@ -135,19 +135,19 @@ This allows jobs, model services and volumes on the pinned peer while restrictin
 
 ## Verify a manual download
 
-Open [Hydra v0.4.1](https://github.com/minusxai/hydra/releases/tag/v0.4.1). Save `SHA256SUMS.txt` and the [archive for your OS and CPU](docs/release.md#validate-without-publishing) in a new directory. Check the exact filename before extracting. Verify the checksum list against the digest in a trusted copy of these instructions. The installers do this automatically.
+Open [Hydra v0.4.2](https://github.com/minusxai/hydra/releases/tag/v0.4.2). Save `SHA256SUMS.txt` and the [archive for your OS and CPU](docs/release.md#validate-without-publishing) in a new directory. Check the exact filename before extracting. Verify the checksum list against the digest in a trusted copy of these instructions. The installers do this automatically.
 
-GitHub Actions signs the build provenance with Sigstore. To check which workflow built your archive, use an authenticated GitHub CLI and replace the filename below with yours. This verifies the release workflow, tag and exact source commit. For all seven files, run `scripts/verify-release.sh v0.4.1` in a trusted checkout. See [release verification](docs/release.md#verify-and-promote). Apple Developer ID, notarization and Windows Authenticode are separate and are not included.
+GitHub Actions signs the build provenance with Sigstore. To check which workflow built your archive, use an authenticated GitHub CLI and replace the filename below with yours. This verifies the release workflow, tag and exact source commit. For all seven files, run `scripts/verify-release.sh v0.4.2` in a trusted checkout. See [release verification](docs/release.md#verify-and-promote). Apple Developer ID, notarization and Windows Authenticode are separate and are not included.
 
 ```sh
-gh attestation verify hydra-v0.4.1-darwin-arm64.tar.gz --repo minusxai/hydra --deny-self-hosted-runners --signer-workflow minusxai/hydra/.github/workflows/release.yml --source-ref refs/tags/v0.4.1 --source-digest 721647e2aa2ae5c196f3adc79869eef7b12b0aa7
+gh attestation verify hydra-v0.4.2-darwin-arm64.tar.gz --repo minusxai/hydra --deny-self-hosted-runners --signer-workflow minusxai/hydra/.github/workflows/release.yml --source-ref refs/tags/v0.4.2 --source-digest 51c071a1b89579aee172c72f94636583cd79b514
 ```
 
 On macOS or Linux, substitute your archive name. Use `sha256sum` in place of `shasum -a 256` on Linux if needed.
 
 ```sh
-file=hydra-v0.4.1-darwin-arm64.tar.gz
-printf '%s  SHA256SUMS.txt\n' 3bbf8cf83a5d6f9536b8d25949225ced6cf2cf1d16f0147d366fa1a54e407a1c | shasum -a 256 -c - &&
+file=hydra-v0.4.2-darwin-arm64.tar.gz
+printf '%s  SHA256SUMS.txt\n' 4bdd63be6d3628f85c1ab8f465de054a32f4b27dd6b54a7520e7fa374ea69abf | shasum -a 256 -c - &&
   awk -v name="$file" '$2 == name' SHA256SUMS.txt | shasum -a 256 -c - &&
   tar -xzf "$file" && ./hydra --version
 ```
@@ -155,12 +155,12 @@ printf '%s  SHA256SUMS.txt\n' 3bbf8cf83a5d6f9536b8d25949225ced6cf2cf1d16f0147d36
 On Windows x64, use PowerShell.
 
 ```powershell
-$file = 'hydra-v0.4.1-win32-x64.zip'
-if ((Get-FileHash SHA256SUMS.txt).Hash -ne '3bbf8cf83a5d6f9536b8d25949225ced6cf2cf1d16f0147d366fa1a54e407a1c') { throw 'Unexpected checksum list' }
+$file = 'hydra-v0.4.2-win32-x64.zip'
+if ((Get-FileHash SHA256SUMS.txt).Hash -ne '4bdd63be6d3628f85c1ab8f465de054a32f4b27dd6b54a7520e7fa374ea69abf') { throw 'Unexpected checksum list' }
 $hash = (Get-FileHash -Algorithm SHA256 $file).Hash
 if ((Get-Content SHA256SUMS.txt) -notcontains "$hash  $file") { throw 'Checksum mismatch' }
 Expand-Archive $file -DestinationPath .\hydra-release
 .\hydra-release\hydra.exe --version
 ```
 
-For a hub serving managed clients, verify `hydra-v0.4.1-client-bundle.tar.gz` the same way. Extract it into an empty directory with `tar -xzf hydra-v0.4.1-client-bundle.tar.gz`. Copy its `bin/` directory beside `config-hub.json`. The bundle contains all five executables and the MIT license. For a manual macOS or Windows worker, see the [Linux relay requirements](#linux-relay-and-windows-handling). Follow the [upgrade order](MIGRATION.md#upgrade-order) before replacing a running installation.
+For a hub serving managed clients, verify `hydra-v0.4.2-client-bundle.tar.gz` the same way. Extract it into an empty directory with `tar -xzf hydra-v0.4.2-client-bundle.tar.gz`. Copy its `bin/` directory beside `config-hub.json`. The bundle contains all five executables and the MIT license. For a manual macOS or Windows worker, see the [Linux relay requirements](#linux-relay-and-windows-handling). Follow the [upgrade order](MIGRATION.md#upgrade-order) before replacing a running installation.

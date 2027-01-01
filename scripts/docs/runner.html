@@ -22,7 +22,7 @@
 </ul>
 <p data-host="win" hidden>Use PowerShell and Docker Desktop in Linux container mode or Docker inside the default WSL distribution.</p>
 <pre><code id="install-cmd">curl -fsSL https://minusxai.github.io/hydra/install.sh | sh &amp;&amp; export PATH="$HOME/.hydra/bin:$PATH"</code></pre>
-<p>Check <code>hydra --version</code> and <code>docker info</code>.<span data-host="win" hidden> For Docker inside WSL, run <code>wsl --exec docker info</code> in PowerShell instead.</span> The installer downloads <code>v0.4.1</code> (Tailscale and NetBird); direct WireGuard requires a <a href="fleet.html#build-for-a-mixed-fleet">source build from <code>main</code></a>. See <a href="install.html#verify-a-manual-download">verify downloads</a> to check the signed provenance.</p>
+<p>Check <code>hydra --version</code> and <code>docker info</code>.<span data-host="win" hidden> For Docker inside WSL, run <code>wsl --exec docker info</code> in PowerShell instead.</span> The installer downloads <code>v0.4.2</code> (Tailscale, NetBird and direct WireGuard). See <a href="install.html#verify-a-manual-download">verify downloads</a> to check the signed provenance.</p>
 <h2 id="start">2. Start the hub</h2>
 <p data-host="mac intel">When using the Tailscale Mac app and its CLI is missing from your PATH, append <code>--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale</code> to both setup commands for the hub and join steps.</p>
 <p>Run in the first terminal. Leave it open and note the hub’s private IP address. Bare <code>hydra setup hub</code> enrolls with Tailscale; for NetBird or direct WireGuard, use the hub setup step in <a href="network.html">private network enrollment</a>.</p>
