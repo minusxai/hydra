@@ -4,7 +4,7 @@
 
 **Turn idle computers into GitHub Actions runners.** Run jobs from a trusted private repository on hardware you already own using zero GitHub-hosted minutes. Jobs default to a fresh Linux Docker container on any host, with optional macOS Tart VMs on Apple Silicon and native Windows x64 runners.
 
-One Rust binary runs the hub and workers over Tailscale or NetBird. You choose how much CPU, RAM and disk each computer can share. You can also use the same machines for direct jobs, persistent volumes and services.
+One Rust binary runs the hub and workers over a private network (Tailscale by default, with NetBird and direct WireGuard alternatives). You choose how much CPU, RAM and disk each computer can share. You can also use the same machines for direct jobs, persistent volumes and services.
 
 | I want to… | Start here |
 | --- | --- |
@@ -15,7 +15,7 @@ One Rust binary runs the hub and workers over Tailscale or NetBird. You choose h
 | Understand scheduling, recovery and the four resources | [Architecture](docs/architecture.md) · [Interactive Rust types and state machine](https://minusxai.github.io/hydra/state-model.html) |
 | Contribute or audit the decision rules | [Development](#development) · [Test matrix](docs/verification.md) · [Proofs](#verifying-scheduler-changes) · [MIT license](LICENSE) |
 
-Hydra is for **trusted machines and trusted workloads**. An operator can run commands, read logs and delete data. Keep the dashboard private. Start with [Tailscale or NetBird](docs/network.md).
+Hydra is for **trusted machines and trusted workloads**. An operator can run commands, read logs and delete data. Keep the dashboard private. Start with [Tailscale, NetBird or direct WireGuard](docs/network.md) (one provider per hub).
 
 Open **Setup** on the dashboard for connection status and copyable commands. An agent can follow [the installation guide](AGENTS.md). The live service needs no public domain, inbound internet port or subscription.
 
@@ -35,7 +35,7 @@ curl -fsSL https://minusxai.github.io/hydra/install.sh | sh && export PATH="$HOM
 Invoke-RestMethod https://minusxai.github.io/hydra/install.ps1 | Invoke-Expression
 ```
 
-Run `hydra --version` to check for `hydra 0.4.1`. The [shell](docs/install.sh) and [PowerShell](docs/install.ps1) installers check a pinned SHA-256 digest of the release manifest, then verify each archive and put the CLI in `~/.hydra/bin` for your user. No compiler or admin access is needed. In each new terminal, run `export PATH="$HOME/.hydra/bin:$PATH"` or, in PowerShell, `$env:Path = "$HOME\.hydra\bin;$env:Path"`. You can also add that directory to your user PATH once.
+Run `hydra --version` to check for `hydra 0.4.1`. The [shell](docs/install.sh) and [PowerShell](docs/install.ps1) installers check a pinned SHA-256 digest of the release manifest, then verify each archive and put the CLI in `~/.hydra/bin` for your user. No compiler or admin access is needed. In each new terminal, run `export PATH="$HOME/.hydra/bin:$PATH"` or, in PowerShell, `$env:Path = "$HOME\.hydra\bin;$env:Path"`. You can also add that directory to your user PATH once. Direct WireGuard support is not in `v0.4.1` and requires a [source build from `main`](docs/network.md#direct-wireguard).
 
 Upgrading? Follow the [upgrade order](MIGRATION.md#upgrade-order) and stop running Hydra processes before reinstalling.
 
@@ -47,7 +47,7 @@ Prefer a manual install? [Download the archive and checksums](https://github.com
 
 Use a **private GitHub repository you administer**. Only run code you trust, including code from pull requests. Every GitHub-assigned runner needs outbound internet access.
 
-[Install Hydra](#install-hydra), the GitHub CLI (`gh`) and a Linux Docker engine. Sign in to Tailscale or [enroll with NetBird](docs/network.md). On macOS with the Tailscale app, put `tailscale` on `PATH` or pass `--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale` to both `hydra setup hub` and `hydra setup join`. On Windows x64, use Docker Desktop in Linux container mode or [Docker in the default WSL distribution](INSTALL.md#linux-relay-and-windows-handling). A standalone hub does not need Docker. Both `hydra setup join` and `hydra client install` require a Linux Docker engine.
+[Install Hydra](#install-hydra), the GitHub CLI (`gh`) and a Linux Docker engine. Sign in to Tailscale (default), or [enroll with NetBird or direct WireGuard](docs/network.md) (one provider per hub; direct WireGuard requires a source build from `main`). On macOS with the Tailscale app, put `tailscale` on `PATH` or pass `--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale` to both `hydra setup hub` and `hydra setup join`. On Windows x64, use Docker Desktop in Linux container mode or [Docker in the default WSL distribution](INSTALL.md#linux-relay-and-windows-handling). A standalone hub does not need Docker. Both `hydra setup join` and `hydra client install` require a Linux Docker engine.
 
 **One runner slot per worker, across three GitHub runner platforms.** By default (`--os linux`), any supported host (macOS, Windows x64 or Linux) runs each job in a fresh Linux Docker container matching the Docker engine’s architecture. On Apple Silicon macOS (`arm64`) with a [configured Tart base](INSTALL.md#optional-runtimes), `--os macos` runs each job in a fresh, internet-accessible `arm64` macOS Tart clone (Xcode is available only if provisioned in the base; holds the device exclusively while active). On Windows x64, `--os windows` runs natively **as the worker’s signed-in Windows user** from a freshly unpacked runner directory with Windows Job Object process cleanup only (**not a sandbox** — jobs share that user’s files and credentials; use a dedicated non-admin Windows account for trusted jobs only). At runtime, only `--os linux` uses Docker; `--os macos` and `--os windows` run outside Docker and keep working even if Docker is stopped after enrollment. These options apply to GitHub-assigned runners only and do not change Hydra’s own workflow parser. For offline macOS builds scheduled by Hydra itself, see [Tart guests](SYNTAX.md).
 
@@ -158,7 +158,7 @@ Dashboard submissions are manual. For automatic runs, a trusted private reposito
 
 ## Start on one computer
 
-These steps use Tailscale. For NetBird follow [private enrollment](docs/network.md). Install Tailscale with its CLI on `PATH` (on macOS with the Tailscale app, add it to `PATH` or pass `--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale` to both `hydra setup hub` and `hydra setup join`) and sign in. A device that runs a worker needs a Linux Docker engine for enrollment and Linux jobs. [Install the CLI](#install-hydra) and choose a private working directory for service files. The optional GitHub integrations and Tart installer use the GitHub CLI.
+These steps use Tailscale (the default). For NetBird or direct WireGuard follow [private network enrollment](docs/network.md). Install Tailscale with its CLI on `PATH` (on macOS with the Tailscale app, add it to `PATH` or pass `--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale` to both `hydra setup hub` and `hydra setup join`) and sign in. A device that runs a worker needs a Linux Docker engine for enrollment and Linux jobs. [Install the CLI](#install-hydra) and choose a private working directory for service files. The optional GitHub integrations and Tart installer use the GitHub CLI.
 
 To serve downloads to other machines, [verify and extract the client bundle](INSTALL.md#verify-a-manual-download) and copy its `bin/` tree into the hub working directory. For a source build see [Build for a mixed fleet](#build-for-a-mixed-fleet).
 
@@ -167,7 +167,7 @@ To serve downloads to other machines, [verify and extract the client bundle](INS
 3. Open the printed dashboard URL. Select **Volumes → + Volume**, choose the worker, enter a name and disk budget, and select **Create volume**. Once ready, choose **Run job** on the volume row and run `echo hello > greeting`. Run `cat greeting` on the same volume in a second job. The second container reads the file left by the first.
 4. To add a device, run `hydra setup allow DEVICE_IP` on the hub after verifying the owner and address. Review its budget and restart the hub. Follow [the installer guide](INSTALL.md) on the other device. For a manual worker use `hydra setup join HUB_IP` and `hydra worker` there instead. If a firewall blocks access, allow only the enrolled Tailscale addresses to reach TCP 8787 on the Tailscale interface.
 
-The hub listens on its Tailscale IPv4 address. The default setup pins untagged peers owned by the same account. Treat these peers as operators who can execute commands, read logs and delete volumes. For the separate worker-only roles see [device enrollment](INSTALL.md). Keep secrets out of commands and logs. Do not publish the hub port. A private Tailscale Serve alias is optional.
+The hub listens on its Tailscale IPv4 address. The default setup pins untagged peers owned by the same account. Treat these peers as operators who can execute commands, read logs and delete volumes. For the separate worker-only roles see [device enrollment](INSTALL.md). Keep secrets out of commands and logs. Do not publish the hub port. A private Tailscale Serve alias is optional (Tailscale only).
 
 ### Build for a mixed fleet
 

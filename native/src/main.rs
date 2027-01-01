@@ -63,7 +63,7 @@ const HELP: &str = "Start in a private directory. Use a signed-in VPN and a Linu
   hydra setup join HUB_IP      Configure a worker in another terminal
   hydra worker                 Offer capacity to the hub
 
-Use hydra setup --help for NetBird, device approval and GitHub options.
+Use hydra setup --help for NetBird, WireGuard, device approval and GitHub options.
 
   hydra client install HUB_IP | status | uninstall
   hydra service start|inspect|stop MANIFEST VOLUME_UUID

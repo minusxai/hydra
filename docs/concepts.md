@@ -11,7 +11,7 @@ A build needs a machine, a command, sometimes a database, and somewhere to leave
 | **Service** | PostgreSQL serving the test suite | Its own CPU and RAM while the application is reserved. |
 | **Volume** | A directory of build artifacts | Disk on one node until the volume is removed. |
 
-One **hub** keeps the queue and records reservations. A **worker** on each enrolled machine reports available resources and starts assigned work. Use [Tailscale or NetBird](network.md) to connect them privately.
+One **hub** keeps the queue and records reservations. A **worker** on each enrolled machine reports available resources and starts assigned work. Use [Tailscale, NetBird or direct WireGuard](network.md) to connect them privately (one provider per hub).
 
 ## Follow a job
 

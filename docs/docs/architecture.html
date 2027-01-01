@@ -342,8 +342,8 @@
 </tr>
 <tr>
 <td><a href="https://github.com/minusxai/hydra/blob/main/native/tests/network.rs">Network identity</a></td>
-<td>Tailscale, NetBird</td>
-<td>A real loopback hub accepts operators and restricts report-only devices against both VPN fixtures.</td>
+<td>Tailscale, NetBird, direct WireGuard</td>
+<td>Loopback tests cover operator and worker-only access with Tailscale and NetBird fixtures. The <a href="verification.html#direct-wireguard-on-linux">WireGuard test</a> checks key changes and recovery over a real tunnel.</td>
 </tr>
 <tr>
 <td><a href="https://github.com/minusxai/hydra/blob/main/native/src/integrations.rs">Change requests</a></td>
@@ -402,7 +402,7 @@ cargo test --locked --manifest-path native/Cargo.toml --test network macos_job_r
 </tr>
 <tr>
 <td><a href="https://github.com/minusxai/hydra/blob/main/native/src/network/identity.rs">Network identity</a></td>
-<td>Translate VPN identity into verified peers</td>
+<td>Translate private-network identity (Tailscale, NetBird or direct WireGuard) into verified peers</td>
 </tr>
 <tr>
 <td><a href="integrations.html">Integrations</a></td>

@@ -53,6 +53,7 @@ pub(crate) fn parse_status(status: &Value) -> DiscoverySnapshot {
         .filter_map(|p| parse_peer(p, false))
         .collect();
     DiscoverySnapshot {
+        interface: None,
         provider: Provider::Tailscale,
         healthy,
         management_url: None,

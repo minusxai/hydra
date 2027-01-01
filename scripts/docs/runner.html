@@ -1,4 +1,4 @@
-<p class="lead">Run a job on one computer using a trusted private GitHub repository you administer. Start with two terminals and a machine connected to Tailscale.</p>
+<p class="lead">Run a job on one computer using a trusted private GitHub repository you administer. Start with two terminals on a machine connected to Tailscale (default), NetBird or direct WireGuard.</p>
 <h2 id="choose">Choose your machine and workflow</h2>
 <div class="choices">
 <label>Your machine<select id="host">
@@ -17,21 +17,21 @@
 <h2 id="install">1. Install Hydra</h2>
 <ul>
 <li>Install GitHub CLI (<code>gh</code>) to register runners for your repository.</li>
-<li>Sign in to Tailscale so the hub can identify the worker. For NetBird, use the <a href="network.html">alternate hub and join flags</a>.</li>
+<li>Connect a private network so the hub can identify the worker: Tailscale is the default for the commands below. For NetBird or direct WireGuard, follow <a href="network.html">private network enrollment</a> instead of bare <code>hydra setup hub</code> and <code>hydra setup join</code>.</li>
 <li>Start a Linux Docker engine. Hydra checks Docker during enrollment on every platform. Only Linux jobs need it after enrollment.</li>
 </ul>
 <p data-host="win" hidden>Use PowerShell and Docker Desktop in Linux container mode or Docker inside the default WSL distribution.</p>
 <pre><code id="install-cmd">curl -fsSL https://minusxai.github.io/hydra/install.sh | sh &amp;&amp; export PATH="$HOME/.hydra/bin:$PATH"</code></pre>
-<p>Check <code>hydra --version</code> and <code>docker info</code>.<span data-host="win" hidden> For Docker inside WSL, run <code>wsl --exec docker info</code> in PowerShell instead.</span> See <a href="install.html#verify-a-manual-download">verify downloads</a> to check the signed provenance.</p>
+<p>Check <code>hydra --version</code> and <code>docker info</code>.<span data-host="win" hidden> For Docker inside WSL, run <code>wsl --exec docker info</code> in PowerShell instead.</span> The installer downloads <code>v0.4.1</code> (Tailscale and NetBird); direct WireGuard requires a <a href="fleet.html#build-for-a-mixed-fleet">source build from <code>main</code></a>. See <a href="install.html#verify-a-manual-download">verify downloads</a> to check the signed provenance.</p>
 <h2 id="start">2. Start the hub</h2>
-<p data-host="mac intel">If the Tailscale Mac app’s CLI is missing from your PATH, append <code>--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale</code> to both setup commands for the hub and join steps.</p>
-<p>Run in the first terminal. Leave it open and note the hub’s private IP address.</p>
+<p data-host="mac intel">When using the Tailscale Mac app and its CLI is missing from your PATH, append <code>--cli /Applications/Tailscale.app/Contents/MacOS/Tailscale</code> to both setup commands for the hub and join steps.</p>
+<p>Run in the first terminal. Leave it open and note the hub’s private IP address. Bare <code>hydra setup hub</code> enrolls with Tailscale; for NetBird or direct WireGuard, use the hub setup step in <a href="network.html">private network enrollment</a>.</p>
 <pre><code id="hub-cmd">mkdir -p -m 700 ~/hydra-local
 cd ~/hydra-local
 hydra setup hub
 hydra hub</code></pre>
 <h2 id="register">3. Register the runner</h2>
-<p>In a second terminal replace <code>HUB_IP</code> with the address above and <code>OWNER/REPO</code> with your private repository. Skip <code>gh auth login</code> if the worker’s OS user is already signed in with repository admin access.</p>
+<p>In a second terminal replace <code>HUB_IP</code> with the address above and <code>OWNER/REPO</code> with your private repository. Skip <code>gh auth login</code> if the worker’s OS user is already signed in with repository admin access. Bare <code>hydra setup join HUB_IP</code> is for Tailscale; for NetBird or direct WireGuard hubs, substitute the join command from <a href="network.html">private network enrollment</a> before running <code>hydra setup runner</code>.</p>
 <p data-os="macos" hidden>Before running <code>hydra tart-setup</code>, decide whether the VM needs Xcode. If it does, <a href="install.html#optional-runtimes">review the SDK license</a> and add <code>--xcode --accept-license=ID</code> with the agreement ID only after accepting it. The command below builds a base without Xcode.</p>
 <pre><code id="worker-cmd">export PATH="$HOME/.hydra/bin:$PATH"
 cd ~/hydra-local

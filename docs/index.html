@@ -121,13 +121,13 @@
     <div class="band-intro">
       <h2 id="install-title">Install Hydra, then set up a runner.</h2>
       <p>Choose <strong>this machine’s host OS</strong> to install Hydra on macOS, Linux or Windows x64. The binaries need no Rust, Git or C compiler.</p>
-      <p>To run Actions, choose a trusted private repository you administer. Install the GitHub CLI (<code>gh</code>), sign in to Tailscale and start a Linux Docker engine for enrollment.</p>
+      <p>To run Actions, choose a trusted private repository you administer. Install the GitHub CLI (<code>gh</code>) and start a Linux Docker engine. Choose Tailscale (default), NetBird or direct WireGuard. WireGuard requires a source build and has been tested on Linux.</p>
       <p>Hydra registers a replacement after each job, tracks capacity across machines and lets you reserve resources for other work.</p>
       <p>By default, <code>hydra setup runner OWNER/REPO</code> registers a <strong>Linux</strong> workflow runner in Docker on any host (1 CPU, 2 GiB of RAM and 1 GiB of disk plus image space). Only Linux jobs need Docker after enrollment. Choose a workflow OS in the runner guide to get the matching commands.</p>
       <div class="doc-links">
         <a href="docs/runner.html">Interactive runner setup</a>
         <a href="docs/install.html">Add another machine</a>
-        <a href="docs/network.html">Use NetBird</a>
+        <a href="docs/network.html">NetBird &amp; WireGuard setup</a>
         <a href="docs/security.html">Security model</a>
       </div>
     </div>
@@ -204,8 +204,8 @@
             </div>
             <p class="provenance-note">The installers pin the verified <code>SHA256SUMS.txt</code> digest before checking each download. Hydra v0.4.1 ships with Sigstore-signed build provenance, without Apple or Microsoft publisher signatures. <a href="docs/install.html#verify-a-manual-download">Verify a manual download</a>.</p>
             <details class="source-option">
-              <summary>Build from source</summary>
-              <p>Requires Git, a current stable Rust toolchain and a host C compiler (Xcode Command Line Tools on macOS, Visual Studio C++ Build Tools on Windows, <code>cc</code> on Linux).</p>
+              <summary>Build from source (includes direct WireGuard)</summary>
+              <p>Direct WireGuard is in source builds from <code>main</code> only, not <code>v0.4.1</code> downloads. Requires Git, a current stable Rust toolchain and a host C compiler (Xcode Command Line Tools on macOS, Visual Studio C++ Build Tools on Windows, <code>cc</code> on Linux).</p>
               <pre><code>git clone https://github.com/minusxai/hydra.git
 cd hydra
 cargo install --locked --path native</code></pre>
@@ -215,7 +215,7 @@ cargo install --locked --path native</code></pre>
         </div>
       </li>
       <li>
-        <p>Start a private hub in this terminal and leave it open. Note the hub address printed by setup.</p>
+        <p>Start a private hub in this terminal and leave it open. Bare <code>hydra setup hub</code> uses Tailscale by default — for NetBird or direct WireGuard (<code>main</code> source builds), follow <a href="docs/network.html">private network enrollment</a> instead. Note the hub address printed by setup.</p>
         <div class="shell-block" data-install-shell="posix">
           <p class="shell-label">macOS &amp; Linux</p>
           <pre><code>mkdir -p -m 700 ~/hydra-local
@@ -234,7 +234,7 @@ hydra hub</code></pre>
         </div>
       </li>
       <li>
-        <p>In a second terminal, replace <code>HUB_IP</code> with the hub address and <code>OWNER/REPO</code> with your private repository. Sign in as the worker’s user and keep <code>gh</code> on the worker’s <code>PATH</code>. Without <code>--os</code>, this registers a Linux workflow runner on any host OS.</p>
+        <p>In a second terminal, replace <code>HUB_IP</code> with the hub address and <code>OWNER/REPO</code> with your private repository. Sign in as the worker’s user and keep <code>gh</code> on the worker’s <code>PATH</code>. Bare <code>hydra setup join HUB_IP</code> is for Tailscale; for NetBird or direct WireGuard hubs, use the <a href="docs/network.html">matching provider join command</a> before <code>hydra setup runner</code>. Without <code>--os</code>, this registers a Linux workflow runner on any host OS.</p>
         <div class="shell-block" data-install-shell="posix">
           <p class="shell-label">macOS &amp; Linux</p>
           <pre><code>export PATH="$HOME/.hydra/bin:$PATH"
@@ -473,7 +473,7 @@ jobs:
     <dl class="resource-list">
       <div>
         <dt>Node</dt>
-        <dd>A machine that contributes compute. Workers authenticate through Tailscale or NetBird and advertise separate executors for containers, macOS guests or approved profiles.</dd>
+        <dd>A machine that contributes compute. Workers connect over a <a href="docs/network.html">private network</a> using Tailscale (default), NetBird or direct WireGuard.</dd>
       </div>
       <div>
         <dt>Job</dt>
@@ -507,11 +507,11 @@ jobs:
       </article>
       <article class="scope-item">
         <h3>What automated tests cover</h3>
-        <p>Tests restart the hub mid-job, replay stale reports and inject failed database writes. The CLI tests pair GitHub and GitLab with both Tailscale and NetBird using simulated identities and provider responses.</p>
+        <p>Tests restart the hub mid-job, replay stale reports and inject failed database writes. CLI tests pair GitHub and GitLab fixtures with both Tailscale and NetBird. A separate test runs two Linux peers over a real WireGuard tunnel in one VM.</p>
       </article>
       <article class="scope-item">
         <h3>What ran on real machines</h3>
-        <p>Separate runs used private GitHub and GitLab projects, real VPN peers, Docker, Tart and native processes. Service checks covered T3, Pi and PostgreSQL. The validation matrix lists the builds and platforms tested.</p>
+        <p>Separate runs used private GitHub and GitLab projects, real Tailscale and NetBird peers, Docker, Tart and native processes. Service checks covered T3, Pi and PostgreSQL. The validation matrix lists the builds and platforms tested.</p>
       </article>
     </div>
   </section>
@@ -526,6 +526,7 @@ jobs:
   <nav class="footer-links" aria-label="Documentation and source">
     <a href="docs/index.html">Docs</a>
     <a href="docs/runner.html">Runner setup</a>
+    <a href="docs/network.html">Private networks</a>
     <a href="state-model.html">Interactive state machine</a>
     <a href="docs/architecture.html">Architecture</a>
     <a href="docs/integrations.html">Integrations</a>

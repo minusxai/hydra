@@ -1,4 +1,4 @@
-// Peer identity verification (Tailscale default + optional NetBird),
+// Peer identity verification (Tailscale, NetBird or WireGuard),
 // tailnet member refresh and hub access ACLs.
 use super::{
     identity::{self, DiscoverySnapshot, PeerTrust, Provider},
@@ -30,6 +30,65 @@ pub(super) fn refresh<T: Send + Sync + 'static>(
         }
     });
     Ok(data)
+}
+
+/// A directly administered WireGuard address can change owners immediately.
+/// Read its binding for each request and never reuse a stale map after failure.
+/// Managed networks retain their existing bounded-age daemon snapshots.
+pub(super) fn authorizer(
+    cfg: Value,
+    provider: identity::ProviderConfig,
+) -> Result<impl Fn(&Input) -> Result<Option<String>>> {
+    let direct = provider.provider == Provider::WireGuard;
+    let read = {
+        let cfg = cfg.clone();
+        move || {
+            let snapshot = identity::read_snapshot(&provider, 4)?;
+            if direct && !identity::pinned_hub_matches(&cfg, &snapshot) {
+                anyhow::bail!("WireGuard hub address or public key changed");
+            }
+            Ok(peers_from_snapshot(&cfg, &snapshot))
+        }
+    };
+    let cached = if direct {
+        read()?;
+        None
+    } else {
+        Some(refresh(15, read.clone())?)
+    };
+    // Serialize CLI calls. Concurrent requests may share a check only if
+    // it started after they arrived. A failed read never extends access.
+    let latest = std::sync::Mutex::new(None);
+    Ok(move |req: &Input| {
+        let Some(cache) = &cached else {
+            if !host_allowed(&cfg, req)
+                || !req.origin_ok()
+                || !req.remote.parse().is_ok_and(identity::private_address)
+            {
+                return Ok(None);
+            }
+            let arrived = Instant::now();
+            let mut guard = latest
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Identity unavailable"))?;
+            let (started, allowed) = guard.get_or_insert_with(|| (arrived, HashMap::new()));
+            if *started <= arrived {
+                let now = Instant::now();
+                allowed.clear();
+                *allowed = read()?;
+                *started = now;
+            }
+            return Ok(access_at(&cfg, allowed, req, 0).map(str::to_owned));
+        };
+        let guard = cache
+            .read()
+            .map_err(|_| anyhow::anyhow!("Identity unavailable"))?;
+        let elapsed = guard.0.elapsed();
+        let age_ms = u64::try_from(elapsed.as_millis())
+            .unwrap_or(u64::MAX)
+            .saturating_add(u64::from(elapsed.subsec_nanos() % 1_000_000 > 0));
+        Ok(access_at(&cfg, &guard.1, req, age_ms).map(str::to_owned))
+    })
 }
 
 fn tagged(p: &Value) -> bool {
@@ -88,10 +147,14 @@ pub(super) fn peers_from_snapshot(
                 }
             }
         }
-        Provider::NetBird => {
-            // Fail closed: NetBird never uses synthetic numeric owners or IP-only trust.
+        Provider::NetBird | Provider::WireGuard => {
+            if provider == Provider::WireGuard
+                && cfg["network"]["interface"].as_str() != snapshot.interface.as_deref()
+            {
+                return allowed;
+            }
             if !snapshot.healthy
-                || !identity::netbird_hub_matches(cfg, snapshot)
+                || !identity::pinned_hub_matches(cfg, snapshot)
                 || cfg.get("owner").is_some_and(|v| !v.is_null())
             {
                 return allowed;
@@ -119,16 +182,14 @@ pub(super) fn peers_from_snapshot(
                 let Some(ip) = peer.primary_ip else {
                     continue;
                 };
-                if !identity::netbird::valid_wg_pubkey(&peer.id) {
+                if !identity::valid_wg_pubkey(&peer.id) {
                     continue;
                 }
-                let PeerTrust::NetBird { connected } = peer.trust else {
-                    continue;
-                };
-                // Local hub peer is authorized when management is connected and
-                // local owns cfg["ip"]; remote peers must have an active Connected state.
-                if !peer.is_self && !connected {
-                    continue;
+                match (&peer.trust, provider) {
+                    (PeerTrust::NetBird { connected }, Provider::NetBird)
+                        if peer.is_self || *connected => {}
+                    (PeerTrust::WireGuard, Provider::WireGuard) => (),
+                    _ => continue,
                 }
                 if key_counts.get(peer.id.as_str()).copied().unwrap_or(0) != 1 {
                     continue;
@@ -189,6 +250,15 @@ pub(super) fn members(status: &Value) -> HashSet<String> {
     users
 }
 
+fn host_allowed(cfg: &Value, req: &Input) -> bool {
+    cfg["hosts"].as_array().is_some_and(|hosts| {
+        hosts.iter().any(|h| {
+            h.as_str()
+                .is_some_and(|s| format!("{s}:{}", cfg["port"]) == req.header("host"))
+        })
+    })
+}
+
 pub(super) fn access_at<'a>(
     cfg: &Value,
     allowed: &'a HashMap<String, String>,
@@ -196,12 +266,7 @@ pub(super) fn access_at<'a>(
     age_ms: u64,
 ) -> Option<&'a str> {
     let id = allowed.get(&req.remote);
-    let host_ok = cfg["hosts"].as_array().is_some_and(|hosts| {
-        hosts.iter().any(|h| {
-            h.as_str()
-                .is_some_and(|s| format!("{s}:{}", cfg["port"]) == req.header("host"))
-        })
-    });
+    let host_ok = host_allowed(cfg, req);
     let has_origin = req.headers.contains_key("origin");
     let origin_matches = req.header("origin") == format!("http://{}", req.header("host"));
     let is_restricted = id.is_some_and(|id| {
@@ -364,7 +429,7 @@ mod tests {
             .unwrap()
             .to_string()
             .contains("devices.local.node"));
-        let snap = identity::parse_status(Provider::NetBird, &status);
+        let snap = identity::netbird::parse_status(&status);
         let allowed = peers_from_snapshot(&cfg, &snap);
 
         assert_eq!(allowed.get("100.70.1.1").map(String::as_str), Some("local"));
@@ -415,10 +480,7 @@ mod tests {
         // A different local key at the same IP invalidates every enrollment.
         let mut changed = status.clone();
         changed["publicKey"] = json!(wg_key(98));
-        assert!(
-            peers_from_snapshot(&cfg, &identity::parse_status(Provider::NetBird, &changed))
-                .is_empty()
-        );
+        assert!(peers_from_snapshot(&cfg, &identity::netbird::parse_status(&changed)).is_empty());
 
         for role in ["workerOnly", "inferenceOnly"] {
             let mut invalid = cfg.clone();
@@ -429,16 +491,14 @@ mod tests {
         // Key rotation / IP spoofing fails closed (no IP-only trust).
         let mut rotated = status.clone();
         rotated["peers"]["details"][0]["publicKey"] = json!(wg_key(99));
-        let allowed =
-            peers_from_snapshot(&cfg, &identity::parse_status(Provider::NetBird, &rotated));
+        let allowed = peers_from_snapshot(&cfg, &identity::netbird::parse_status(&rotated));
         assert!(!allowed.contains_key("100.70.1.2"));
 
         // Disconnected or Idle remote peer fails closed at hub runtime.
         for state in ["Disconnected", "Idle", "Connecting", ""] {
             let mut down = status.clone();
             down["peers"]["details"][0]["status"] = json!(state);
-            let allowed =
-                peers_from_snapshot(&cfg, &identity::parse_status(Provider::NetBird, &down));
+            let allowed = peers_from_snapshot(&cfg, &identity::netbird::parse_status(&down));
             assert!(
                 !allowed.contains_key("100.70.1.2"),
                 "expected deny for peer status {state}"
@@ -448,26 +508,19 @@ mod tests {
         // Management disconnect, management URL mismatch, or hub IP mismatch fail closed.
         let mut mgmt_down = status.clone();
         mgmt_down["management"]["connected"] = json!(false);
-        assert!(
-            peers_from_snapshot(&cfg, &identity::parse_status(Provider::NetBird, &mgmt_down))
-                .is_empty()
-        );
+        assert!(peers_from_snapshot(&cfg, &identity::netbird::parse_status(&mgmt_down)).is_empty());
 
         let mut wrong_mgmt = status.clone();
         wrong_mgmt["management"]["url"] = json!("https://other.netbird.example:443");
-        assert!(peers_from_snapshot(
-            &cfg,
-            &identity::parse_status(Provider::NetBird, &wrong_mgmt)
-        )
-        .is_empty());
+        assert!(
+            peers_from_snapshot(&cfg, &identity::netbird::parse_status(&wrong_mgmt)).is_empty()
+        );
 
         let mut wrong_hub_ip = status.clone();
         wrong_hub_ip["netbirdIp"] = json!("100.70.9.9/16");
-        assert!(peers_from_snapshot(
-            &cfg,
-            &identity::parse_status(Provider::NetBird, &wrong_hub_ip)
-        )
-        .is_empty());
+        assert!(
+            peers_from_snapshot(&cfg, &identity::netbird::parse_status(&wrong_hub_ip)).is_empty()
+        );
 
         // Synthetic Tailscale owner on NetBird hub fails closed completely.
         let mut synthetic_owner = cfg.clone();

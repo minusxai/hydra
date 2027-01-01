@@ -79,7 +79,7 @@
 </tr>
 <tr>
 <td><code>native/src/</code></td>
-<td>Rust CLI, hub, worker, packaged client installer, executors, VPN identity, SQLite history and integrations</td>
+<td>Rust CLI, hub, worker, packaged client installer, executors, private-network identity, SQLite history and integrations</td>
 </tr>
 <tr>
 <td><code>apps/dashboard/</code></td>
@@ -110,7 +110,7 @@ cargo clippy --locked --manifest-path scheduler/Cargo.toml --all-targets -- -D w
 cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings
 scripts/test-dashboard.sh
 </code></pre>
-<p>The default tests use temporary directories and loopback identities. Keep test data away from live configuration, login services, containers and VPN settings. The browser tests run the actual dashboard and static site offline.</p>
+<p>The default tests use temporary directories and loopback identities. Keep test data away from live configuration, login services, containers and private-network settings. The browser tests run the actual dashboard and static site offline.</p>
 <p>Public pull requests run the <a href="https://github.com/minusxai/hydra/blob/main/.github/workflows/public.yml">hosted checks</a> on GitHub. These include a check of the recorded proof input hashes. Changes to the scheduler still require the full proof build below. Keep external contributions off private workers.</p>
 <h2 id="checks-for-specific-changes">Checks for specific changes</h2>
 <table>

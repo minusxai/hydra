@@ -144,7 +144,7 @@
   </details>
   <details id="hubStep">
     <summary>2. Start a hub <small>Skip if already running</small></summary>
-    <p>Choose one always-on Windows x64 PC, Mac or Linux machine (Git, stable Rust and a host C compiler are needed only to build from source). From the checkout, use Bash (Git Bash on Windows) to build and stage bin/. Put native/target/&lt;host-triple&gt;/release on PATH, initialize the hub in a private directory (copy bin/ there if separate) and review config-hub.json.</p>
+    <p id="hubDesc">Choose one always-on Windows x64 PC, Mac or Linux machine (Git, stable Rust and a host C compiler are needed only to build from source). From the checkout, use Bash (Git Bash on Windows) to build and stage bin/. Put native/target/&lt;host-triple&gt;/release on PATH, initialize the hub in a private directory (copy bin/ there if separate) and review config-hub.json.</p>
     <code>scripts/build-native.sh</code>
     <code>scripts/pack-client.sh</code>
     <code id="hubInit">hydra setup hub</code>
@@ -153,19 +153,23 @@
   </details>
   <details id="workerStep" open>
     <summary>3. Connect a device</summary>
-    <p><b>On the new device</b> find its private IPv4 address. Skip approval if this device already appears above.</p>
+    <p id="discoverDesc"><b>On the new device</b> find its private IPv4 address. Skip approval if this device already appears above.</p>
+    <label id="interfaceField" hidden>New device’s WireGuard interface<input id="clientInterface" maxlength="63" placeholder="wg0 or utun3" autocomplete="off" spellcheck="false" aria-describedby="interfaceHint interfaceError"></label>
+    <p id="interfaceHint" class="sub" hidden></p>
+    <p id="interfaceError" class="red" role="alert" hidden></p>
     <code id="vpnStatus">tailscale ip -4</code>
-    <label id="keyField" hidden>New device’s verified NetBird public key<input id="peerKey" autocomplete="off" spellcheck="false"></label>
+    <label id="keyField" hidden><span id="keyLabel">New device’s verified NetBird public key</span><input id="peerKey" autocomplete="off" spellcheck="false"></label>
     <label>New device’s private IPv4 address<input id="peerAddress" inputmode="decimal" placeholder="100.x.x.x" autocomplete="off" spellcheck="false"></label>
-    <p><b>On the hub</b> verify the device and owner, then run this command in the hub directory (where config-hub.json lives). Review the budget in config-hub.json and restart the hub.</p>
+    <p id="allowDesc"><b>On the hub</b> verify the device and owner, then run this command in the hub directory (where config-hub.json lives). Review the budget in config-hub.json and restart the hub.</p>
     <code id="allowCmd">hydra setup allow &lt;device-ip&gt;</code>
     <div id="packClient" role="status" hidden>
-      <p class="red">The client package is missing. Stage builds into the hub directory’s bin/ tree to enable installation.</p>
+      <p id="packClientMsg" class="red">The client package is missing. Stage builds into the hub directory’s bin/ tree to enable installation.</p>
       <code>scripts/pack-client.sh</code>
     </div>
-    <p><b>On the approved device</b> use a fresh directory in Terminal or PowerShell and paste this command. It checks prerequisites (including Linux Docker), sets up startup at login and reconnects automatically. Rerun to upgrade a packaged client. Keep existing manual workers in place.</p>
+    <p id="clientDesc"><b>On the approved device</b> use a fresh directory in Terminal or PowerShell and paste this command. It checks prerequisites (including Linux Docker), sets up startup at login and reconnects automatically. Rerun to upgrade a packaged client. Keep existing manual workers in place.</p>
     <label>Device platform<select id="clientPlatform"></select></label>
     <code id="joinCmd">Waiting for the hub’s private address…</code>
+    <p id="clientCliNote" class="sub" hidden></p>
     <p>Check for an online device above, then run the sample workflow from the dashboard. If the device stays offline, check its status locally.</p>
     <code id="statusCmd">Waiting for the hub’s private address…</code>
   </details>

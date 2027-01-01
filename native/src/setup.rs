@@ -1,6 +1,6 @@
 // Local enrollment uses Tailscale node identities by default and optionally
-// NetBird WireGuard public-key pinning. Only explicit watch, runner and
-// webhook actions contact GitHub. No command enables public ingress.
+// NetBird or direct WireGuard public-key pinning. Only explicit watch, runner
+// and webhook actions contact GitHub. No command enables public ingress.
 use crate::{
     github::api,
     job::Os,
@@ -17,20 +17,21 @@ use std::{fs, io::Write, path::Path, process::Command};
 mod tests;
 mod webhook;
 
-const USAGE: &str = "hydra setup hub [--provider tailscale|netbird] [--cli PATH] | join HUB_IP [--provider tailscale|netbird] [--key PEER_KEY] [--cli PATH] | allow DEVICE_IP [--key PEER_KEY] | watch OWNER/REPO | runner OWNER/REPO [--os linux|macos|windows] | runner off | webhook OWNER/REPO";
+const USAGE: &str = "hydra setup hub [--provider tailscale|netbird|wireguard] [--interface NAME] [--cli PATH] | join HUB_IP [--provider tailscale|netbird|wireguard] [--interface NAME] [--key PEER_KEY] [--cli PATH] | allow DEVICE_IP [--key PEER_KEY] | watch OWNER/REPO | runner OWNER/REPO [--os linux|macos|windows] | runner off | webhook OWNER/REPO";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct SetupArgs {
-    action: String,
-    os: Option<Os>,
-    value: String,
-    provider: Option<Provider>,
-    key: Option<String>,
-    cli: Option<String>,
+pub(crate) struct EnrollmentArgs {
+    pub action: String,
+    pub os: Option<Os>,
+    pub value: String,
+    pub provider: Option<Provider>,
+    pub key: Option<String>,
+    pub cli: Option<String>,
+    pub interface: Option<String>,
 }
 
-fn parse_args(args: &[String]) -> Result<Option<SetupArgs>> {
-    if args.is_empty() || matches!(args, [a] if a == "--help") {
+pub(crate) fn parse_enrollment(args: &[String], usage: &str) -> Result<Option<EnrollmentArgs>> {
+    if args.is_empty() || matches!(args, [a] if a == "--help" || a == "-h") {
         return Ok(None);
     }
     let mut os = None;
@@ -38,6 +39,7 @@ fn parse_args(args: &[String]) -> Result<Option<SetupArgs>> {
     let mut provider: Option<Provider> = None;
     let mut key: Option<String> = None;
     let mut cli: Option<String> = None;
+    let mut interface: Option<String> = None;
     let mut args = args.iter().map(String::as_str);
     while let Some(arg) = args.next() {
         if !arg.starts_with('-') {
@@ -62,37 +64,59 @@ fn parse_args(args: &[String]) -> Result<Option<SetupArgs>> {
             "--provider" if provider.is_none() => provider = Some(Provider::parse(value)?),
             "--key" if key.is_none() => key = Some(value.to_owned()),
             "--cli" if cli.is_none() => cli = Some(value.to_owned()),
-            "--provider" | "--key" | "--cli" => bail!("Duplicate {flag} flag"),
-            _ => bail!("{USAGE}"),
+            "--interface" if interface.is_none() => interface = Some(value.to_owned()),
+            "--provider" | "--key" | "--cli" | "--interface" => bail!("Duplicate {flag} flag"),
+            _ => bail!("{usage}"),
         }
     }
 
     let (action, value) = match positional.as_slice() {
-        ["hub"] => ("hub", ""),
-        [a, v] if matches!(*a, "join" | "allow" | "runner" | "watch" | "webhook") => (*a, *v),
-        _ => bail!("{USAGE}"),
+        [a] => (*a, ""),
+        [a, v] if !v.is_empty() => (*a, *v),
+        _ => bail!("{usage}"),
     };
-    if key.is_some() {
-        ensure!(
-            matches!(action, "allow" | "join"),
-            "--key is only valid with allow or join"
-        );
-    }
     ensure!(
-        os.is_none() || (action == "runner" && value != "off"),
-        "--os only applies when enabling a runner"
+        interface.is_none() || provider.is_none_or(|p| p == Provider::WireGuard),
+        "--interface is only valid for wireguard"
     );
-    Ok(Some(SetupArgs {
-        os,
+    Ok(Some(EnrollmentArgs {
         action: action.to_owned(),
         value: value.to_owned(),
+        os,
         provider,
         key,
         cli,
+        interface,
     }))
 }
 
-fn resolve_setup_provider(base: &Path, parsed: &SetupArgs) -> Result<ProviderConfig> {
+fn parse_args(args: &[String]) -> Result<Option<EnrollmentArgs>> {
+    let Some(parsed) = parse_enrollment(args, USAGE)? else {
+        return Ok(None);
+    };
+    let action = parsed.action.as_str();
+    match (action, parsed.value.is_empty()) {
+        ("hub", true) | ("join" | "allow" | "runner" | "watch" | "webhook", false) => (),
+        _ => bail!("{USAGE}"),
+    }
+    ensure!(
+        parsed.key.is_none() || matches!(action, "allow" | "join"),
+        "--key is only valid with allow or join"
+    );
+    if matches!(action, "hub" | "join") {
+        ensure!(
+            parsed.interface.is_some() == (parsed.provider == Some(Provider::WireGuard)),
+            "--interface NAME is required only for direct WireGuard"
+        );
+    }
+    ensure!(
+        parsed.os.is_none() || (action == "runner" && parsed.value != "off"),
+        "--os only applies when enabling a runner"
+    );
+    Ok(Some(parsed))
+}
+
+fn resolve_setup_provider(base: &Path, parsed: &EnrollmentArgs) -> Result<ProviderConfig> {
     let existing = match parsed.action.as_str() {
         "allow" => Some(read(&base.join("config-hub.json"))?),
         "watch" | "runner" | "webhook" => Some(read(&base.join("config-worker.json"))?),
@@ -108,6 +132,10 @@ fn resolve_setup_provider(base: &Path, parsed: &SetupArgs) -> Result<ProviderCon
                 requested.as_str()
             );
         }
+        ensure!(
+            parsed.interface.is_none() || parsed.interface == resolved.interface,
+            "Requested interface does not match the saved network configuration"
+        );
         if let Some(cli) = &parsed.cli {
             resolved.cli = cli.clone();
         }
@@ -117,10 +145,14 @@ fn resolve_setup_provider(base: &Path, parsed: &SetupArgs) -> Result<ProviderCon
     let cli = parsed
         .cli
         .clone()
-        .unwrap_or_else(|| provider.as_str().to_owned());
+        .unwrap_or_else(|| provider.default_cli().to_owned());
     Ok(match provider {
         Provider::Tailscale => ProviderConfig::tailscale(cli),
         Provider::NetBird => ProviderConfig::netbird(cli, None),
+        Provider::WireGuard => ProviderConfig::wireguard(
+            cli,
+            identity::interface_name(parsed.interface.as_deref())?.to_owned(),
+        ),
     })
 }
 
@@ -193,7 +225,7 @@ fn configure_with_snapshot(
     expected_key: Option<&str>,
 ) -> Result<()> {
     ensure!(
-        provider.provider == snapshot.provider,
+        provider.provider == snapshot.provider && provider.interface == snapshot.interface,
         "Network provider mismatch"
     );
     ensure!(
@@ -201,23 +233,27 @@ fn configure_with_snapshot(
         match snapshot.provider {
             Provider::Tailscale => "Sign in to Tailscale first.",
             Provider::NetBird => "Connect NetBird to its management server first.",
+            Provider::WireGuard => "Bring up the WireGuard interface first.",
         }
     );
     let local = snapshot.local.as_ref().context(match snapshot.provider {
         Provider::Tailscale => "Missing Tailscale identity",
         Provider::NetBird => "Missing NetBird identity",
+        Provider::WireGuard => "Missing WireGuard identity",
     })?;
     let ip = local
         .primary_ip
         .context(match snapshot.provider {
             Provider::Tailscale => "Missing Tailscale address",
             Provider::NetBird => "Missing NetBird address",
+            Provider::WireGuard => "Missing WireGuard address",
         })?
         .to_string();
     let dns = || {
         local.dns_name.as_deref().context(match snapshot.provider {
             Provider::Tailscale => "Missing Tailscale DNS name",
             Provider::NetBird => "Missing NetBird FQDN",
+            Provider::WireGuard => "WireGuard does not provide a DNS name",
         })
     };
     let hub = base.join("config-hub.json");
@@ -237,14 +273,22 @@ fn configure_with_snapshot(
                 match snapshot.provider {
                     Provider::Tailscale => "Missing Tailscale hostname",
                     Provider::NetBird => "Missing NetBird hostname",
+                    Provider::WireGuard => "Missing WireGuard hostname",
                 }
             );
-            let host = local.hostname.to_lowercase();
             let local_peer = identity::verify_enrollment_peer(snapshot, &ip, None, None)?;
+            let mut hosts = vec![ip.clone()];
+            if snapshot.provider != Provider::WireGuard {
+                for candidate in [local.hostname.to_lowercase(), dns()?.to_owned()] {
+                    if !hosts.contains(&candidate) {
+                        hosts.push(candidate);
+                    }
+                }
+            }
             let mut cfg = json!({
                 "ip": ip,
                 "port": 8787,
-                "hosts": [ip, host, dns()?],
+                "hosts": hosts,
                 "db": "data/hydra.db",
                 "devices": {"local": entry(local_peer)}
             });
@@ -255,9 +299,19 @@ fn configure_with_snapshot(
                     String::new()
                 }
                 PeerTrust::NetBird { .. } => format!(" --provider netbird --key {}", local_peer.id),
+                PeerTrust::WireGuard => format!(
+                    " --provider wireguard --interface {} --key {}",
+                    identity::interface_name(snapshot.interface.as_deref())?,
+                    local_peer.id
+                ),
+            };
+            let hint = if provider.cli != provider.provider.default_cli() {
+                " (append the same --cli PATH used for setup)"
+            } else {
+                ""
             };
             save(&hub, &cfg, false)?;
-            println!("Start hydra hub and open http://{ip}:8787. To contribute this host run hydra setup join {ip}{join} in a separate terminal.");
+            println!("Start hydra hub and open http://{ip}:8787. To contribute this host run hydra setup join {ip}{join}{hint} in a separate terminal.");
         }
         "allow" => {
             let mut cfg = read(&hub)?;
@@ -268,10 +322,23 @@ fn configure_with_snapshot(
                 hub_provider.provider.as_str(),
                 snapshot.provider.as_str()
             );
-            if snapshot.provider == Provider::NetBird {
+            if snapshot.provider == Provider::WireGuard {
                 ensure!(
-                    identity::netbird_hub_matches(&cfg, snapshot),
-                    "NetBird hub key or IP changed"
+                    hub_provider.interface == snapshot.interface,
+                    "Hub uses WireGuard interface {}, not {}",
+                    hub_provider.interface.as_deref().unwrap_or("<missing>"),
+                    snapshot.interface.as_deref().unwrap_or("<missing>")
+                );
+            }
+            if matches!(snapshot.provider, Provider::NetBird | Provider::WireGuard) {
+                ensure!(
+                    identity::pinned_hub_matches(&cfg, snapshot),
+                    "{} hub key or IP changed",
+                    match snapshot.provider {
+                        Provider::NetBird => "NetBird",
+                        Provider::WireGuard => "WireGuard",
+                        Provider::Tailscale => unreachable!(),
+                    }
                 );
             }
             let node = identity::verify_enrollment_peer(
@@ -294,7 +361,9 @@ fn configure_with_snapshot(
                 .context("Missing hub devices")?;
             let dev_key = match snapshot.provider {
                 Provider::Tailscale => node.id.clone(),
-                Provider::NetBird => identity::netbird_device_key(&node.id),
+                Provider::NetBird | Provider::WireGuard => {
+                    identity::device_key(snapshot.provider, &node.id)
+                }
             };
             ensure!(
                 !devices.contains_key(&dev_key)
@@ -338,6 +407,12 @@ fn configure_with_snapshot(
                 Provider::NetBird => {
                     println!(
                         "Your address is {ip} (NetBird key: {}). On the hub run hydra setup allow {ip} --key {}, then run hydra worker.",
+                        local.id, local.id
+                    );
+                }
+                Provider::WireGuard => {
+                    println!(
+                        "Your address is {ip} (WireGuard key: {}). On the hub run hydra setup allow {ip} --key {}, then run hydra worker.",
                         local.id, local.id
                     );
                 }
@@ -524,7 +599,7 @@ mod netbird_tests {
         down["management"]["connected"] = json!(false);
         assert!(configure_with_snapshot(
             base,
-            &identity::parse_status(Provider::NetBird, &down),
+            &identity::netbird::parse_status(&down),
             &provider,
             "hub",
             "",
@@ -534,7 +609,7 @@ mod netbird_tests {
         assert!(!hub_path.exists());
 
         // Healthy NetBird initializes hub without any synthetic numeric owner.
-        let snap = identity::parse_status(Provider::NetBird, &netbird_fixture());
+        let snap = identity::netbird::parse_status(&netbird_fixture());
         configure_with_snapshot(base, &snap, &provider, "hub", "", None)?;
         let cfg = read(&hub_path)?;
         assert!(cfg.get("owner").is_none());
@@ -571,7 +646,7 @@ mod netbird_tests {
         changed["publicKey"] = json!(wg_key(98));
         assert!(configure_with_snapshot(
             base,
-            &identity::parse_status(Provider::NetBird, &changed),
+            &identity::netbird::parse_status(&changed),
             &provider,
             "allow",
             "100.70.0.2",
@@ -585,7 +660,7 @@ mod netbird_tests {
         drifted["management"]["url"] = json!("https://other.example:443");
         assert!(configure_with_snapshot(
             base,
-            &identity::parse_status(Provider::NetBird, &drifted),
+            &identity::netbird::parse_status(&drifted),
             &provider,
             "allow",
             "100.70.0.2",
@@ -603,7 +678,7 @@ mod netbird_tests {
             Some(&wg_key(2)),
         )?;
         let updated = read(&hub_path)?;
-        let dev_key = identity::netbird_device_key(&wg_key(2));
+        let dev_key = identity::device_key(Provider::NetBird, &wg_key(2));
         assert_eq!(updated["devices"][&dev_key]["node"], wg_key(2));
         assert_eq!(updated["devices"][&dev_key]["name"], "Desktop");
 
@@ -637,6 +712,81 @@ mod netbird_tests {
             false,
         )?;
         assert!(configure_with_snapshot(base, &snap, &provider, "webhook", "a/b", None).is_err());
+
+        // Hub hosts are deduplicated when hostname matches dns_name.
+        let dedup_root = tempfile::tempdir()?;
+        let mut same_host = netbird_fixture();
+        same_host["fqdn"] = json!("hub");
+        configure_with_snapshot(
+            dedup_root.path(),
+            &identity::netbird::parse_status(&same_host),
+            &provider,
+            "hub",
+            "",
+            None,
+        )?;
+        assert_eq!(
+            read(&dedup_root.path().join("config-hub.json"))?["hosts"],
+            json!(["100.70.0.1", "hub"])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn wireguard_setup_pins_the_hub_and_refuses_identity_drift() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let base = dir.path();
+        let args = |s: &str| {
+            parse_args(&s.split_whitespace().map(str::to_owned).collect::<Vec<_>>())?
+                .context("missing arguments")
+        };
+        for bad in [
+            "hub --interface wg0",
+            "join 10.0.0.1 --provider wireguard",
+            "hub --provider netbird --interface wg0",
+            "hub --provider wireguard --interface a --interface b",
+        ] {
+            assert!(args(bad).is_err(), "{bad}");
+        }
+        let setup = args("hub --provider wireguard --interface wg0 --cli /opt/wg-read")?;
+        let provider = resolve_setup_provider(base, &setup)?;
+        assert_eq!(
+            provider,
+            ProviderConfig::wireguard("/opt/wg-read", "wg0".into())
+        );
+        let mut snap = identity::wireguard_fixture();
+        let configure = |snapshot: &DiscoverySnapshot, action, key: Option<&str>| {
+            configure_with_snapshot(base, snapshot, &provider, action, "10.8.0.2", key)
+        };
+        configure(&snap, "hub", None)?;
+        let file = base.join("config-hub.json");
+        let cfg = read(&file)?;
+        assert_eq!(cfg["hosts"], json!(["10.8.0.1"]));
+        assert_eq!(cfg["devices"]["local"]["node"], wg_key(1));
+        assert!(cfg.get("owner").is_none());
+        assert_eq!(
+            resolve_setup_provider(base, &args("allow 10.8.0.2")?)?,
+            provider
+        );
+        for opt in ["--interface wg1", "--provider netbird"] {
+            assert!(
+                resolve_setup_provider(base, &args(&format!("allow 10.8.0.2 {opt}"))?).is_err()
+            );
+        }
+        for action in ["join", "allow"] {
+            assert!(configure(&snap, action, None).is_err());
+            assert!(configure(&snap, action, Some(&wg_key(3))).is_err());
+        }
+        assert_eq!(read(&file)?, cfg);
+        configure(&snap, "allow", Some(&wg_key(2)))?;
+        let id = identity::device_key(Provider::WireGuard, &wg_key(2));
+        assert_eq!(read(&file)?["devices"][id]["node"], wg_key(2));
+        assert!(configure(&snap, "allow", Some(&wg_key(2))).is_err());
+        snap.local.as_mut().unwrap().id = wg_key(3);
+        assert!(configure(&snap, "allow", Some(&wg_key(2)))
+            .unwrap_err()
+            .to_string()
+            .contains("hub key"));
         Ok(())
     }
 }

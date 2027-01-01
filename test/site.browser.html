@@ -192,10 +192,34 @@ window.addEventListener("load", async () => {
       )
       const sourceOption = installBox.querySelector('details.source-option')
       check(sourceOption && sourceOption.textContent.includes('cargo install --locked --path native'), 'Missing source build option')
+      check(
+        sourceOption
+          && /direct wireguard/i.test(sourceOption.textContent)
+          && /\bmain\b/.test(sourceOption.textContent)
+          && /not v0\.4\.1/i.test(sourceOption.textContent),
+        'Source build option must note direct WireGuard is from main only, not v0.4.1',
+      )
 
       const installText = installSection.textContent
       check(!/\b(xattr|quarantine|spctl|unblock-file)\b/i.test(installText), 'Must never advise disabling OS trust checks')
       check(installText.includes('no Rust, Git or C compiler'), 'Binary install must not require Rust/Git')
+      check(
+        /tailscale \(default\)/i.test(installText)
+          && installText.includes('NetBird')
+          && /direct wireguard/i.test(installText)
+          && /not v0\.4\.1/i.test(installText),
+        'Install section must present Tailscale (default), NetBird and direct WireGuard (not v0.4.1)',
+      )
+      check(!/sign in to tailscale/i.test(installText), 'Install section must not imply Tailscale is mandatory')
+      check(installSection.querySelectorAll('a[href="docs/network.html"]').length >= 3, 'Install section must link docs/network.html at intro, hub and join choice points')
+      const resourceText = byId('resources').textContent
+      check(
+        /tailscale \(default\)/i.test(resourceText)
+          && resourceText.includes('NetBird')
+          && /direct wireguard/i.test(resourceText)
+          && byId('resources').querySelector('a[href="docs/network.html"]'),
+        'Resources section must present Tailscale, NetBird and direct WireGuard and link docs/network.html',
+      )
       check(installText.includes('hydra setup runner OWNER/REPO'), 'Missing setup command')
       check(installText.includes('--os macos') && installText.includes('--os windows'), 'Missing platform setup options')
       check(installText.includes('tart-setup') && installText.includes('config-worker.json') && installText.includes('guest'), 'Missing Tart order and guest budget notes')
@@ -302,6 +326,7 @@ window.addEventListener("load", async () => {
       check(document.querySelector('.site-header nav a[href="docs/index.html"]')?.textContent.includes('Docs'), 'Header nav must prominently link Docs to docs/index.html')
       check(document.querySelector('.hero a[href="docs/index.html"]'), 'Hero must link Docs to docs/index.html')
       check(document.querySelector('.site-footer a[href="docs/index.html"]'), 'Footer must link Docs to docs/index.html')
+      check(document.querySelector('.site-footer a[href="docs/network.html"]'), 'Footer must link Private networks to docs/network.html')
       for (const page of ['runner', 'install', 'security', 'network', 'integrations', 'workflow', 'verification', 'architecture']) {
         check(document.querySelector('a[href="docs/' + page + '.html"]'), 'Missing static docs link docs/' + page + '.html')
       }
@@ -328,6 +353,8 @@ window.addEventListener("load", async () => {
       check(verificationText.includes('Lean 4'), 'Missing Lean 4 scope')
       check(verificationText.includes('assume reports reach the right ticket'), 'Missing proof assumption')
       check(verificationText.includes('What automated tests cover'), 'Missing fixture test scope')
+      check(verificationText.includes('Tailscale and NetBird'), 'Verification must list Tailscale, NetBird and direct WireGuard')
+      check(verificationText.includes('real WireGuard tunnel in one VM'), 'State the scope of the WireGuard test')
       check(verificationText.includes('What ran on real machines'), 'Missing live test scope')
       check(document.documentElement.scrollWidth <= window.innerWidth, 'Horizontal overflow detected')
 

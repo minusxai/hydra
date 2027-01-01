@@ -128,3 +128,8 @@ jobs:
           HYDRA_TEST_DOCKER: default
         run: |
           cargo test --locked --manifest-path native/Cargo.toml --lib --test network --test applications docker_ -- --ignored --test-threads=1
+      - name: Exercise two Linux peers on a real WireGuard tunnel
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wireguard-tools
+          sudo python3 test/wireguard.py "$HYDRA_TEST_RELAY"

@@ -9,7 +9,7 @@ An integration translates between Hydra and another system. A service is a runni
 | [Self-hosted Actions runner](../README.md#github-options) | GitHub | Reserve one listener slot on your node (`--os linux`, `macos` or `windows`). GitHub sends it one matching Actions job. |
 | [GitHub-hosted overflow](../SYNTAX.md#connect-a-trusted-repository) | Hydra | Dispatch an eligible job to a trusted private workflow when local placement fails. The adapter tracks the run and limits concurrency. Hosted minutes can cost money. |
 | GitHub PR or GitLab MR lookup | Operator | Resolve a revision and optionally submit a local workflow once. |
-| [Network identity](network.md) | Operator | Enroll and verify peers through Tailscale or NetBird. |
+| [Network identity](network.md) | Operator | Enroll and verify peers through Tailscale (default), NetBird or direct WireGuard (one provider per hub). |
 
 ## GitHub-assigned Actions runner boundaries
 

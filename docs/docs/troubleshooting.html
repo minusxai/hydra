@@ -61,7 +61,7 @@
 <p>Use this guide to diagnose queued GitHub Actions runners, host vs workflow OS mismatches, Docker and relay errors, credential failures, installation issues, VPN identity checks, resource limits and crash recovery.</p>
 <p>Start with a quick baseline on the affected machine:</p>
 <pre><code class="language-sh">hydra --version
-hydra client status            # packaged client; use `hydra client status HUB_IP` for a manual Tailscale worker
+hydra client status            # packaged client; use `hydra client status HUB_IP` for a manual Tailscale worker (NetBird / direct WireGuard manual workers: check the dashboard)
 docker info --format '{{.OSType}} {{.Architecture}} {{.NCPU}} {{.MemTotal}}'
 </code></pre>
 <p>On a packaged install, run <code>client</code> and <code>setup</code> commands with <code>~/.hydra/client/current/hydra</code> (macOS/Linux) or <code>&amp; &quot;$HOME/.hydra/client/current/hydra.exe&quot;</code> (Windows PowerShell). Also check the device card and <strong>Setup</strong> panel in the hub dashboard for the exact error reported by the worker.</p>
@@ -165,7 +165,7 @@ docker info --format '{{.OSType}} {{.Architecture}} {{.NCPU}} {{.MemTotal}}'
 </li>
 <li><strong>Enrollment rejected (<code>HTTP 403</code>) or hub pin mismatch.</strong>
 <ul>
-<li>On the hub, verify the peer and run <code>hydra setup allow DEVICE_IP</code> (or <code>hydra setup allow DEVICE_IP --key 'DEVICE_PUBLIC_KEY'</code> on NetBird), check its budget in <code>config-hub.json</code>, and <strong>restart <code>hydra hub</code></strong>.</li>
+<li>On the hub, verify the peer and run <code>hydra setup allow DEVICE_IP</code> (Tailscale) or <code>hydra setup allow DEVICE_IP --key 'DEVICE_PUBLIC_KEY'</code> (NetBird or direct WireGuard), check its budget in <code>config-hub.json</code>, and <strong>restart <code>hydra hub</code></strong>.</li>
 <li><code>This client is pinned to a different hub</code> means <code>~/.hydra/client/config-worker.json</code> already belongs to another hub URL or node ID; Hydra preserves it rather than overwriting it.</li>
 </ul>
 </li>
@@ -226,14 +226,23 @@ In Windows PowerShell:<pre><code class="language-powershell">$env:Path = &quot;$
 <li>NetBird never trusts bare IPs: always pass <code>--key 'DEVICE_PUBLIC_KEY'</code> to <code>hydra setup allow</code> and <code>--provider netbird --key 'HUB_PUBLIC_KEY'</code> to <code>hydra setup join</code> and <code>hydra client install</code>.</li>
 <li>Verify <code>netbird status --json</code> reports <code>management.connected: true</code>, empty <code>management.error</code>, <code>daemonStatus: &quot;Connected&quot;</code> and remote peers in <code>Connected</code> status with unique keys and IPv4 addresses.</li>
 <li>If <code>NetBird hub key or IP changed</code> or management URL drift occurs, verify the new key/URL out of band before updating pins in <code>config-hub.json</code> and <code>config-worker.json</code>.</li>
-<li>Never set Tailscale numeric owner fields (<code>owner</code>, <code>workerOwner</code>, <code>inferenceOwner</code>) in a NetBird hub config; use <code>&quot;workerOnly&quot;: true</code> or <code>&quot;inferenceOnly&quot;: true</code> instead (<a href="network.html">Private network enrollment</a>).</li>
+<li>Never set Tailscale numeric owner fields (<code>owner</code>, <code>workerOwner</code>, <code>inferenceOwner</code>) in a NetBird hub config; use <code>&quot;workerOnly&quot;: true</code> or <code>&quot;inferenceOnly&quot;: true</code> instead (<a href="network.html#netbird">Private network enrollment</a>).</li>
+</ul>
+</li>
+<li><strong>Direct WireGuard enrollment, permission or routing failures.</strong>
+<ul>
+<li>Direct WireGuard requires a <a href="fleet.html#build-for-a-mixed-fleet">source build from <code>main</code></a> (it is not in <code>v0.4.1</code>).</li>
+<li>Pass <code>--provider wireguard --interface wg0 [--cli PATH]</code> to <code>hydra setup hub</code>, <code>--key 'DEVICE_PUBLIC_KEY'</code> to <code>hydra setup allow</code>, and <code>--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY' [--cli PATH]</code> to <code>hydra setup join</code> and <code>hydra client install</code>.</li>
+<li>Confirm the dedicated WireGuard interface is up with <strong>exactly one</strong> private or <code>100.64.0.0/10</code> IPv4 address (not shared with another local interface), each peer has <strong>exactly one unique private IPv4 <code>/32</code></strong> in <code>AllowedIPs</code> (no <code>/24</code>, <code>/16</code>, <code>0.0.0.0/0</code> or duplicate keys/IPs), and OS routing directs each peer IP through that interface.</li>
+<li>On Linux, if <code>wg show NAME public-key</code> or <code>wg show NAME allowed-ips</code> fails with a permission error, <strong>never</strong> run <code>hydra</code> as <code>root</code> or grant it <code>CAP_NET_ADMIN</code>; install the <a href="network.html#linux-unprivileged-wg-wrapper">narrowly restricted root-owned wrapper and exact <code>sudoers</code> rule</a> and pass <code>--cli PATH</code>.</li>
+<li>Never set Tailscale numeric owner fields (<code>owner</code>, <code>workerOwner</code>, <code>inferenceOwner</code>) or <code>managementUrl</code> in a direct WireGuard hub config; use <code>&quot;workerOnly&quot;: true</code> or <code>&quot;inferenceOnly&quot;: true</code> instead, and keep <code>devices.local.node</code> pinned to the hub’s public key.</li>
 </ul>
 </li>
 <li><strong>Firewall blocks hub or cross-device services.</strong>
 <ul>
-<li>Allow TCP <code>8787</code> on the VPN interface <strong>only</strong> between enrolled peers; never expose port <code>8787</code> publicly.</li>
-<li>Cross-device native services (<code>native://llama</code>) require VPN addresses in <code>100.64.0.0/10</code> and private VPN TCP on dynamic ports between enrolled workers.</li>
-<li>Temporary watch webhooks (<code>hydra setup webhook</code>) and signed CI webhooks (<code>hydra relay</code>) both listen on loopback port <code>9876</code> and require Tailscale Funnel (Tailscale only—not available on NetBird). Run them on separate hosts if you use both.</li>
+<li>Allow TCP <code>8787</code> exclusively on the private tunnel/VPN interface (plus local host access on the hub) between enrolled peers; never expose port <code>8787</code> on LAN or public interfaces. For direct WireGuard, verify host firewall and OS routing rules enforce this boundary.</li>
+<li>Cross-device native services (<code>native://llama</code>) require addresses in <code>100.64.0.0/10</code> and private-network TCP on dynamic ports between enrolled workers (direct WireGuard tunnels outside <code>100.64.0.0/10</code> cannot serve cross-device native endpoints).</li>
+<li>The private dashboard alias (<code>hydra alias</code>), temporary watch webhooks (<code>hydra setup webhook</code>) and signed CI webhooks (<code>hydra relay</code>) with Funnel remain Tailscale-only (not available on NetBird or direct WireGuard). Run watch and CI webhooks on separate hosts if you use both on Tailscale.</li>
 </ul>
 </li>
 <li><strong><code>No new worker heartbeat. Check the login service and VPN</code>.</strong> A node becomes unavailable for placement after 30 seconds without a healthy heartbeat. Verify the hub URL is reachable over the VPN, inspect <code>hydra client status</code>, and check the OS service manager status (<code>launchctl print gui/$(id -u)/local.hydra.client</code>, <code>systemctl --user status hydra-client.service</code>, or Task Scheduler <code>\Hydra Client &lt;UserSID&gt;</code>).</li>

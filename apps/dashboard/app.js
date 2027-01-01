@@ -762,38 +762,97 @@ function ci(){
   }).join('')||empty('No recent workflow runs.'))
 }
 const defaultPrep=$('prepVpn').textContent
+const defaultHubDesc=$('hubDesc').textContent
+const defaultDiscoverDesc=$('discoverDesc').innerHTML
+const defaultAllowDesc=$('allowDesc').innerHTML
+const defaultPackClientMsg=$('packClientMsg').textContent
+const defaultClientDesc=$('clientDesc').innerHTML
 function connections(){
   const netbird=state.networkProvider==='netbird'
-  $('keyField').hidden=!netbird
-  $('vpnStatus').textContent=netbird?'netbird status --json':'tailscale ip -4'
-  $('hubInit').textContent='hydra setup hub'+(netbird?' --provider netbird':'')
+  const wireguard=state.networkProvider==='wireguard'
+  const keyed=netbird||wireguard
+  const hubIface=validIface(state.networkInterface)?state.networkInterface:''
+  const clientIface=$('clientInterface').value.trim()
+  const ifaceOk=validIface(clientIface)
+  $('keyField').hidden=!keyed
+  $('keyLabel').textContent=wireguard?'New device’s verified WireGuard public key':'New device’s verified NetBird public key'
+  $('interfaceField').hidden=$('interfaceHint').hidden=$('clientCliNote').hidden=!wireguard
+  $('interfaceError').hidden=!wireguard||!clientIface||ifaceOk
+  $('interfaceError').textContent=wireguard&&clientIface&&!ifaceOk
+    ?'Use 1–63 ASCII characters: start with a letter or digit, followed by letters, digits, ., _ or - (not all or interfaces).'
+    :''
+  $('interfaceHint').textContent='Enter the interface on the new device, such as wg0 or utun3. It can differ from the hub’s interface.'
+  $('peerAddress').placeholder=wireguard?'10.x.x.x, 172.16.x.x, 192.168.x.x, or 100.64.x.x':'100.x.x.x'
+  $('hubDesc').textContent=wireguard
+    ?'Build and stage the current source. The v0.4.1 downloads lack direct WireGuard support. Run setup in a private directory, then review config-hub.json.'
+    :defaultHubDesc
+  $('hubInit').textContent=wireguard
+    ?'hydra setup hub --provider wireguard --interface '+shQuote(hubIface||'wg0')
+    :'hydra setup hub'+(netbird?' --provider netbird':'')
+  $('discoverDesc').innerHTML=wireguard
+    ?'<b>On the new device</b> check the interface’s public key and private IPv4 address. Skip approval if already enrolled.'
+    :defaultDiscoverDesc
+  $('allowDesc').innerHTML=wireguard
+    ?'<b>On the hub</b> verify the peer’s public key and /32 in AllowedIPs. Run this command beside config-hub.json, review the budget and restart the hub.'
+    :defaultAllowDesc
+  $('packClientMsg').textContent=wireguard
+    ?'Stage current source builds using scripts/pack-client.sh. The v0.4.1 bundle is incompatible.'
+    :defaultPackClientMsg
+  $('clientDesc').innerHTML=wireguard
+    ?'<b>On the approved device</b> verify the hub’s tunnel address and public key. Confirm the staged binaries support WireGuard. Run in a fresh directory to start the worker at login.'
+    :defaultClientDesc
+  $('clientCliNote').textContent=wireguard
+    ?'Never run Hydra as root. If wg requires elevated access, add --cli PATH to the install command, using a restricted read-only wrapper.'
+    :''
   $('peerAddress').oninput()
-  $('prepVpn').textContent=netbird?'Start Docker with Linux containers and connect NetBird. Verify both public keys on the devices before enrollment.':defaultPrep
-  const ip=netbird?state.hubIP:(tailIP(state.hubIP)?state.hubIP:location.hostname)
-  if(netbird ? privateV4(ip)&&validKey(state.hubKey) : tailIP(ip)){
+  $('prepVpn').textContent=wireguard
+    ?'Start Linux Docker and a dedicated tunnel. Set one private IPv4 /32 per peer and restrict TCP 8787 to the tunnel. Use --cli PATH for a restricted wrapper. Build from source for WireGuard (unavailable in v0.4.1).'
+    :netbird?'Start Docker with Linux containers and connect NetBird. Verify both public keys on the devices before enrollment.'
+    :defaultPrep
+  const ip=keyed?state.hubIP:(tailIP(state.hubIP)?state.hubIP:location.hostname)
+  let win=false
+  if(keyed ? privateV4(ip)&&validKey(state.hubKey) : tailIP(ip)){
     const platforms={'darwin-arm64':'Mac · Apple silicon','darwin-x64':'Mac · Intel','win32-x64':'Windows · x64','linux-arm64':'Linux · ARM64','linux-x64':'Linux · x64'}
     const targets=(state.clientTargets||[]).filter(t=>Object.hasOwn(platforms,t))
     const select=$('clientPlatform'),previous=select.value
     set('clientPlatform',targets.map(t=>'<option value="'+t+'">'+platforms[t]+'</option>').join(''))
     if(targets.includes(previous))select.value=previous
     select.onchange=connections
-    const win=select.value==='win32-x64',url='http://'+ip+':8787/hydra-client/'+select.value
+    win=select.value==='win32-x64'
+    const url='http://'+ip+':8787/hydra-client/'+select.value
     const exe=win?'.\\hydra.exe':'./hydra'
-    const install=exe+' client install '+ip+(netbird?" --provider netbird --key '"+state.hubKey+"'":'')
+    const providerArgs=wireguard
+      ?' --provider wireguard --interface '+shQuote(clientIface,win)+' --key '+shQuote(state.hubKey,win)
+      :netbird?' --provider netbird --key '+shQuote(state.hubKey,win):''
+    const install=exe+' client install '+ip+providerArgs
     // Windows PowerShell can report success on a truncated download.
-    $('joinCmd').textContent=!targets.length?'No builds available':win?
-      'curl.exe -fsSL --max-redirs 0 '+url+' -o hydra.exe; if ($LASTEXITCODE -eq 0) { '+install+' }':
-      'curl -fsS '+url+' -o hydra && chmod 700 hydra && '+install
+    if(!targets.length){
+      $('joinCmd').textContent=wireguard?'No current-source builds available':'No builds available'
+      $('joinCmd').nextElementSibling.disabled=true
+    }else if(wireguard&&!ifaceOk){
+      $('joinCmd').textContent=clientIface?'Enter a valid WireGuard interface name':'Enter the new device’s WireGuard interface name'
+      $('joinCmd').nextElementSibling.disabled=true
+    }else{
+      $('joinCmd').textContent=win
+        ?'curl.exe -fsSL --max-redirs 0 '+url+' -o hydra.exe; if ($LASTEXITCODE -eq 0) { '+install+' }'
+        :'curl -fsS '+url+' -o hydra && chmod 700 hydra && '+install
+      $('joinCmd').nextElementSibling.disabled=false
+    }
     $('statusCmd').textContent=exe+' client status '+ip
     $('packClient').hidden=!!targets.length
-    $('joinCmd').nextElementSibling.disabled=$('statusCmd').nextElementSibling.disabled=!targets.length
+    $('statusCmd').nextElementSibling.disabled=!targets.length
     document.querySelector('#setup .url').textContent=location.origin
   }else{
+    $('packClient').hidden=true
     for(const id of ['joinCmd','statusCmd']){
       $(id).textContent='Verify the hub address and identity'
       $(id).nextElementSibling.disabled=true
     }
   }
+  $('vpnStatus').textContent=wireguard
+    ?(ifaceOk?'wg show '+shQuote(clientIface,win)+' public-key':'wg show <client-interface> public-key')
+    :netbird?'netbird status --json':'tailscale ip -4'
+  $('vpnStatus').nextElementSibling.disabled=wireguard&&!ifaceOk
   const live=$('sync').textContent==='Live'
   const total=state.devices.length, online=state.devices.filter(d=>d.online).length
   $('hubStatus').textContent=live?'Hub connected · '+online+' of '+total+' devices online':'Hub unavailable · last known state'
@@ -802,12 +861,23 @@ function connections(){
 }
 const tailIP=ip=>/^100[.](?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){2}$/.test(ip)
 $('hubLocation').textContent=location.host
-const validKey=k=>typeof k==='string' && /^[a-zA-Z0-9+/]{43}=$/.test(k)
-const privateV4=ip=>typeof ip==='string' && ip.split('.').length===4 && ip.split('.').every(x=>/^\d{1,3}$/.test(x)&&Number(x)<=255)
+const validKey=k=>typeof k==='string' && /^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/.test(k) && !/^A{43}=$/.test(k)
+const privateV4=ip=>{
+  if(typeof ip!=='string'||!/^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/.test(ip))return false
+  const [a,b,c,d]=ip.split('.').map(Number)
+  if(a>255||b>255||c>255||d>255)return false
+  return a===10||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===100&&b>=64&&b<=127)
+}
+const validIface=name=>typeof name==='string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(name) && name!=='all' && name!=='interfaces'
+const shQuote=(value,win=false)=>win
+  ?"'"+String(value).replaceAll("'","''")+"'"
+  :"'"+String(value).replaceAll("'","'\\''")+"'"
+$('clientInterface').oninput=connections
 $('peerKey').oninput=$('peerAddress').oninput=()=>{
-  const ip=$('peerAddress').value.trim(),key=$('peerKey').value.trim(),nb=state.networkProvider==='netbird'
-  const valid=nb?privateV4(ip)&&validKey(key):tailIP(ip)
-  $('allowCmd').textContent='hydra setup allow '+(valid?ip:'<device-ip>')+(nb?' --key '+(valid?"'"+key+"'":'<verified-key>'):'')
+  const ip=$('peerAddress').value.trim(),key=$('peerKey').value.trim()
+  const keyed=state.networkProvider==='netbird'||state.networkProvider==='wireguard'
+  const valid=keyed?privateV4(ip)&&validKey(key):tailIP(ip)
+  $('allowCmd').textContent='hydra setup allow '+(valid?ip:'<device-ip>')+(keyed?' --key '+(valid?shQuote(key):'<verified-key>'):'')
   $('allowCmd').nextElementSibling.disabled=!valid
 }
 for (const code of document.querySelectorAll('#setup code:not(.url)')){

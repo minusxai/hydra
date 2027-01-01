@@ -557,6 +557,126 @@
     check($('prepVpn').textContent.includes('Tailscale'),'Incorrect provider')
   })
 
+  test('Direct WireGuard enrollment requires explicit validated client interface, private IPv4 and verified keys',()=>{
+    const key='B'.repeat(42)+'A='
+    const targets=['darwin-arm64','linux-x64','win32-x64']
+    $('clientInterface').value=''
+    $('peerAddress').value=''
+    $('peerKey').value=''
+    state={...item(),networkProvider:'wireguard',networkInterface:'wg-hub',hubIP:'10.20.0.1',hubKey:key,clientTargets:targets}
+    connections()
+
+    // Hub interface is quoted in hub init, never prefilled as the client interface.
+    equal($('interfaceField').hidden,false)
+    equal($('keyField').hidden,false)
+    equal($('clientCliNote').hidden,false)
+    equal($('clientInterface').value,'')
+    equal($('hubInit').textContent,"hydra setup hub --provider wireguard --interface 'wg-hub'")
+    equal($('vpnStatus').textContent,'wg show <client-interface> public-key')
+    equal($('vpnStatus').nextElementSibling.disabled,true)
+    equal($('joinCmd').nextElementSibling.disabled,true)
+    check(!$('joinCmd').textContent.includes('wg-hub'),'Client command must not assume hub interface')
+    check($('prepVpn').textContent.includes('v0.4.1')&&$('prepVpn').textContent.includes('/32')&&$('prepVpn').textContent.includes('--cli PATH'),'Missing WireGuard prep guidance')
+    check($('hubDesc').textContent.includes('v0.4.1')&&$('hubDesc').textContent.includes('current source'),'Missing WireGuard source-build guidance')
+    check($('clientCliNote').textContent.includes('Never run Hydra as root'),'Missing unprivileged reminder')
+
+    // Distinct client interface produces safely quoted commands on POSIX and Windows.
+    $('clientInterface').value='utun3'
+    $('clientInterface').oninput()
+    equal($('interfaceError').hidden,true)
+    equal($('vpnStatus').textContent,"wg show 'utun3' public-key")
+    equal($('vpnStatus').nextElementSibling.disabled,false)
+    $('clientPlatform').value='darwin-arm64'
+    $('clientPlatform').dispatchEvent(new Event('change'))
+    equal($('joinCmd').textContent,"curl -fsS http://10.20.0.1:8787/hydra-client/darwin-arm64 -o hydra && chmod 700 hydra && ./hydra client install 10.20.0.1 --provider wireguard --interface 'utun3' --key '"+key+"'")
+    equal($('joinCmd').nextElementSibling.disabled,false)
+    equal($('statusCmd').textContent,'./hydra client status 10.20.0.1')
+    equal($('statusCmd').nextElementSibling.disabled,false)
+
+    $('clientInterface').value='hydra_wg.0-1'
+    $('clientPlatform').value='win32-x64'
+    $('clientPlatform').dispatchEvent(new Event('change'))
+    equal($('joinCmd').textContent,"curl.exe -fsSL --max-redirs 0 http://10.20.0.1:8787/hydra-client/win32-x64 -o hydra.exe; if ($LASTEXITCODE -eq 0) { .\\hydra.exe client install 10.20.0.1 --provider wireguard --interface 'hydra_wg.0-1' --key '"+key+"' }")
+    equal($('statusCmd').textContent,'.\\hydra.exe client status 10.20.0.1')
+
+    // Max-length (63) valid interface accepted; 64-char and unsafe names rejected.
+    const maxIface='a'.repeat(63)
+    $('clientInterface').value=maxIface
+    $('clientInterface').oninput()
+    equal($('joinCmd').nextElementSibling.disabled,false)
+    check($('joinCmd').textContent.includes("--interface '"+maxIface+"'"),'63-char interface should be accepted')
+    for(const badIface of ['-wg0','.wg0','_wg0','all','interfaces','wg 0','wg0;id',"wg0'$(id)",'wg/0','a'.repeat(64)]){
+      $('clientInterface').value=badIface
+      $('clientInterface').oninput()
+      equal($('interfaceError').hidden,false,'Expected error for '+badIface)
+      equal($('joinCmd').nextElementSibling.disabled,true,'Expected join disabled for '+badIface)
+      equal($('vpnStatus').nextElementSibling.disabled,true,'Expected vpnStatus disabled for '+badIface)
+      check(!$('joinCmd').textContent.includes(badIface),'Unsafe interface echoed in joinCmd: '+badIface)
+      check(!$('vpnStatus').textContent.includes(badIface),'Unsafe interface echoed in vpnStatus: '+badIface)
+    }
+
+    // Untrusted hub networkInterface never appears in hubInit or hint.
+    $('clientInterface').value='utun3'
+    state.networkInterface='wg0; rm -rf /'
+    connections()
+    equal($('hubInit').textContent,"hydra setup hub --provider wireguard --interface 'wg0'")
+    check(!$('interfaceHint').textContent.includes('rm -rf'),'Untrusted hub interface leaked into hint')
+    state.networkInterface='wg-hub'
+
+    // Peer allow accepts RFC1918 and CGNAT IPv4 + valid key, rejects public/loopback/CIDR/bad keys.
+    $('peerKey').value=key
+    for(const goodIp of ['10.20.0.2','172.16.4.5','172.31.255.1','192.168.50.9','100.64.0.9','100.127.1.2']){
+      $('peerAddress').value=goodIp
+      $('peerAddress').oninput()
+      equal($('allowCmd').textContent,'hydra setup allow '+goodIp+" --key '"+key+"'")
+      equal($('allowCmd').nextElementSibling.disabled,false)
+    }
+    for(const badIp of ['127.0.0.1','8.8.8.8','169.254.1.1','172.15.0.1','172.32.0.1','100.63.255.255','100.128.0.1','10.20.0.2/32','010.20.0.2','0.0.0.0']){
+      $('peerAddress').value=badIp
+      $('peerAddress').oninput()
+      equal($('allowCmd').nextElementSibling.disabled,true,'Expected allow disabled for '+badIp)
+      check(!$('allowCmd').textContent.includes(badIp),'Invalid IP echoed in allowCmd: '+badIp)
+    }
+    $('peerAddress').value='10.20.0.2'
+    for(const badKey of ['A'.repeat(43)+'=','B'.repeat(43)+'=',key+' && false','short']){
+      $('peerKey').value=badKey
+      $('peerKey').oninput()
+      equal($('allowCmd').nextElementSibling.disabled,true,'Expected allow disabled for bad key')
+      check(!$('allowCmd').textContent.includes(badKey),'Bad key echoed in allowCmd')
+    }
+
+    // Invalid hub IP or hub key clears stale client commands and disables copy.
+    for(const badHub of [{hubIP:'8.8.8.8',hubKey:key},{hubIP:'10.20.0.1',hubKey:'A'.repeat(43)+'='},{hubIP:'10.20.0.1',hubKey:key+' && false'}]){
+      state={...state,...badHub}
+      connections()
+      for(const id of ['joinCmd','statusCmd']){
+        equal($(id).textContent,'Verify the hub address and identity')
+        equal($(id).nextElementSibling.disabled,true)
+        check(!$(id).textContent.includes(key),'Stale key visible')
+      }
+    }
+
+    // Missing staged current-source builds warns against v0.4.1 binaries.
+    state={...state,hubIP:'10.20.0.1',hubKey:key,clientTargets:[]}
+    connections()
+    equal($('packClient').hidden,false)
+    check($('packClientMsg').textContent.includes('v0.4.1'),'Missing v0.4.1 incompatibility warning')
+    equal($('joinCmd').nextElementSibling.disabled,true)
+    equal($('statusCmd').nextElementSibling.disabled,true)
+
+    // Switching back to Tailscale cleans up WireGuard-only fields and copy.
+    state={...item(),hubIP:'100.64.0.2',clientTargets:['linux-x64']}
+    connections()
+    equal($('interfaceField').hidden,true)
+    equal($('interfaceHint').hidden,true)
+    equal($('interfaceError').hidden,true)
+    equal($('clientCliNote').hidden,true)
+    equal($('keyField').hidden,true)
+    equal($('vpnStatus').textContent,'tailscale ip -4')
+    equal($('vpnStatus').nextElementSibling.disabled,false)
+    equal($('hubInit').textContent,'hydra setup hub')
+  })
+
   const failures=[]
   window.addEventListener('error',e=>failures.push(e.message))
   for(const {name,body} of tests){

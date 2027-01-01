@@ -159,9 +159,15 @@ pub(super) fn handle(shared: &Shared, cfg: &Value, id: &str, req: Input) -> Resu
         } else if let Some(map) = state.as_object_mut() {
             map.remove("serviceAction");
         }
-        if cfg["network"]["provider"] == "netbird" {
-            state["networkProvider"] = json!("netbird");
+        let network = &cfg["network"];
+        if let Some(provider @ ("netbird" | "wireguard")) = network["provider"].as_str() {
+            state["networkProvider"] = json!(provider);
             state["hubKey"] = cfg["devices"]["local"]["node"].clone();
+            if provider == "wireguard" {
+                if let Ok(name) = super::identity::interface_name(network["interface"].as_str()) {
+                    state["networkInterface"] = json!(name);
+                }
+            }
         }
         state["clientTargets"] = json!(CLIENT_TARGETS
             .into_iter()
@@ -366,5 +372,117 @@ mod tests {
         .expect("pair");
         assert_eq!(reply.status(), 200);
         assert_eq!(body_json(reply), json!({"code": "ephemeral-token"}));
+    }
+
+    #[test]
+    fn wireguard_state_emits_provider_key_and_valid_interface_without_cli_path() {
+        let key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA=";
+        let (_dir, shared, cfg) = test_hub(json!({
+            "ip": "10.20.0.1",
+            "network": {
+                "provider": "wireguard",
+                "interface": "wg0",
+                "cli": "/usr/local/bin/hydra-wg-read"
+            },
+            "devices": {
+                "local": {"node": key, "cpu": 2, "ram": 2, "disk": 4}
+            }
+        }));
+        for path in ["/api/overview", "/api/state"] {
+            let reply = handle(
+                &shared,
+                &cfg,
+                "local",
+                req("GET", path, &[("x-hydra", "1")]),
+            )
+            .expect("state reply");
+            assert_eq!(reply.status(), 200);
+            let body = body_json(reply);
+            assert_eq!(body["networkProvider"], "wireguard", "{path}");
+            assert_eq!(body["hubKey"], key, "{path}");
+            assert_eq!(body["networkInterface"], "wg0", "{path}");
+            assert_eq!(body["hubIP"], "10.20.0.1", "{path}");
+            assert!(
+                !body.to_string().contains("hydra-wg-read"),
+                "CLI wrapper path leaked on {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn wireguard_state_omits_invalid_interface_names() {
+        let key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA=";
+        let too_long = "w".repeat(64);
+        for bad in [
+            "",
+            "-wg0",
+            ".wg0",
+            "_wg0",
+            "all",
+            "interfaces",
+            "wg0; id",
+            &too_long,
+        ] {
+            let (_dir, shared, cfg) = test_hub(json!({
+                "ip": "10.20.0.1",
+                "network": {"provider": "wireguard", "interface": bad},
+                "devices": {"local": {"node": key, "cpu": 2, "ram": 2, "disk": 4}}
+            }));
+            let body = body_json(
+                handle(
+                    &shared,
+                    &cfg,
+                    "local",
+                    req("GET", "/api/overview", &[("x-hydra", "1")]),
+                )
+                .expect("overview"),
+            );
+            assert_eq!(body["networkProvider"], "wireguard");
+            assert!(
+                body.get("networkInterface").is_none(),
+                "invalid interface {bad:?} should be omitted"
+            );
+        }
+    }
+
+    #[test]
+    fn netbird_and_default_state_emit_expected_network_fields() {
+        let key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA=";
+        let (_dir, shared, nb_cfg) = test_hub(json!({
+            "ip": "100.70.0.1",
+            "network": {
+                "provider": "netbird",
+                "cli": "/opt/netbird/private-cli",
+                "managementUrl": "https://mgmt.example.com"
+            },
+            "devices": {"local": {"node": key, "cpu": 2, "ram": 2, "disk": 4}}
+        }));
+        let nb = body_json(
+            handle(
+                &shared,
+                &nb_cfg,
+                "local",
+                req("GET", "/api/overview", &[("x-hydra", "1")]),
+            )
+            .expect("overview"),
+        );
+        assert_eq!(nb["networkProvider"], "netbird");
+        assert_eq!(nb["hubKey"], key);
+        assert!(nb.get("networkInterface").is_none());
+        assert!(!nb.to_string().contains("private-cli"));
+
+        let (_dir2, shared2, ts_cfg) = test_hub(json!({}));
+        let ts = body_json(
+            handle(
+                &shared2,
+                &ts_cfg,
+                "pc",
+                req("GET", "/api/overview", &[("x-hydra", "1")]),
+            )
+            .expect("overview"),
+        );
+        assert!(ts.get("networkProvider").is_none());
+        assert!(ts.get("hubKey").is_none());
+        assert!(ts.get("networkInterface").is_none());
     }
 }
