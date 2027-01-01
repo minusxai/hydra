@@ -203,7 +203,8 @@ def build():
         if slug == "runner":
             # Include commands constructed by runner.js and link to the matching selection.
             for key, text in {
-                ("install", "windows"): "install.ps1 New-Item",
+                ("install", "windows"): "install.ps1",
+                ("start", "windows"): "New-Item -ItemType Directory -Force -Path Out-Null",
                 ("register", "windows"): "--os windows",
                 ("workflow", "windows"): "shell: cmd ver",
                 ("workflow", "macos"): "sw_vers uname -m",

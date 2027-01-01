@@ -54,7 +54,7 @@ window.addEventListener('load', async () => {
     get('query').dispatchEvent(new Event('input'))
     assert(get('results').querySelector('a[href="network.html#netbird"]'), 'Missing section search result')
     for (const [term, page] of [
-      ['sw_vers', 'macos#workflow'], ['shell: cmd', 'windows#workflow'],
+      ['New-Item', 'windows#start'], ['sw_vers', 'macos#workflow'], ['shell: cmd', 'windows#workflow'],
       ['wsl --exec', 'windows#install'], ['--xcode', 'macos#register'],
     ]) {
       get('query').value = term
@@ -70,6 +70,21 @@ window.addEventListener('load', async () => {
     assert(!get('results').children.length && get('results').textContent.includes('No matching'), 'Empty search')
     get('close').click()
     assert(!get('finder').open, 'Search stays open')
+    for (const [term, section] of [
+      ['uname -sm', 'workflow'], ['Linux container', 'choose'],
+      ['install.sh', 'install'], ['Tailscale.app', 'start'],
+    ]) {
+      choose('host', 'win')
+      choose('os', 'windows')
+      get('search').click()
+      get('query').value = term
+      get('query').dispatchEvent(new Event('input'))
+      const hit = get('results').querySelector('a[href="runner.html#' + section + '"]')
+      assert(hit, 'Missing search result for ' + term)
+      hit.click()
+      assert(get('host').value === 'mac' && get('os').value === 'linux', 'Stale platform for ' + term)
+      assert(document.querySelector('article').innerText.includes(term), 'Hidden result for ' + term)
+    }
     document.documentElement.dataset.check = 'passed'
     document.body.textContent = count + ' site assertions passed'
   } catch (error) {
