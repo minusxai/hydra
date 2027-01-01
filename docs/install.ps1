@@ -15,7 +15,7 @@
 
     function Get-HydraFile($name) {
         $path = Join-Path $stage $name
-        & curl.exe -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o $path "$base/$name"
+        & curl.exe -fsSL --connect-timeout 15 --retry 3 --proto '=https' --proto-redir '=https' --tlsv1.2 -o $path "$base/$name"
         if ($LASTEXITCODE -ne 0) { throw "Failed to download $name" }
         return $path
     }
@@ -47,8 +47,17 @@
             throw 'Unexpected hydra version or executable failed to start.'
         }
 
-        # Save the previous pair until both moves succeed. A running process
-        # may hold either file open, in which case the old pair must survive.
+        # Windows allows renaming a running executable, but cannot remove
+        # its backup. Check for a live image before changing either file.
+        if ([IO.File]::Exists("$bin\hydra.exe")) {
+            try {
+                [IO.File]::Open("$bin\hydra.exe", 'Open', 'ReadWrite', 'None').Dispose()
+            } catch {
+                throw 'Hydra is in use or cannot be updated. Stop the hub and worker before reinstalling.'
+            }
+        }
+
+        # Save the previous pair until both moves succeed.
         $updated = @()
         try {
             foreach ($name in 'hydra.exe', 'hydra-relay-linux') {

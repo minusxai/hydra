@@ -12,7 +12,7 @@ fail() {
 }
 
 download() {
-  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+  curl -fsSL --connect-timeout 15 --retry 3 --proto '=https' --proto-redir '=https' --tlsv1.2 \
     -o "$stage/$1" "$base/$1" </dev/null || fail "Cannot download $1"
 }
 
