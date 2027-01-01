@@ -1,0 +1,82 @@
+<script>
+window.addEventListener('load', async () => {
+  let count = 0
+  function assert(condition, label) {
+    if (!condition) throw Error(label)
+    count++
+  }
+  const get = id => document.getElementById(id)
+  const choose = (id, value) => {
+    get(id).value = value
+    get(id).dispatchEvent(new Event('change'))
+  }
+  try {
+    const combinations = {mac: ['linux', 'macos'], win: ['linux', 'windows'], intel: ['linux'], linux: ['linux']}
+    let clipboard
+    Object.defineProperty(navigator, 'clipboard', {value: {writeText: text => { clipboard = text }}})
+    for (const [host, options] of Object.entries(combinations)) {
+      choose('host', host)
+      assert(get('os').value === 'linux', 'Default workflow on ' + host)
+      assert([...get('os').options].map(o => o.value).join() === options.join(), 'Wrong options on ' + host)
+      for (const os of options) {
+        choose('os', os)
+        const label = os === 'macos' ? 'macOS' : os
+        const guide = document.querySelector('article').innerText
+        assert(guide.includes('wsl --exec docker info') === (host === 'win'), 'WSL check')
+        if (os === 'macos') {
+          assert(guide.includes('--xcode --accept-license=ID') &&
+            guide.indexOf('--xcode') < guide.indexOf('gh auth login\nhydra setup join'), 'Explain Xcode before provisioning')
+        }
+        const commands = [...document.querySelectorAll('pre code')].filter(el => el.offsetHeight)
+        const commandText = commands.map(el => el.textContent).join('\n')
+        assert(commandText.includes('hydra setup runner OWNER/REPO --os ' + os), 'Wrong runner')
+        assert(commandText.includes('hydra tart-setup') === (os === 'macos'), 'Tart prerequisites')
+        assert(commandText.includes('install.ps1') === (host === 'win'), 'Windows installer')
+        assert(commandText.includes('install.sh') === (host !== 'win'), 'Unix installer')
+        assert(get('workflow-yaml').textContent.includes('[self-hosted, hydra, ' + label + ']'), 'Wrong YAML')
+        assert(commandText.includes('shell: cmd') === (os === 'windows'), 'Wrong workflow shell')
+        for (const block of commands) {
+          block.nextElementSibling.click()
+          await Promise.resolve()
+          assert(clipboard === block.textContent.trimEnd(), 'Stale copied command')
+        }
+      }
+    }
+    get('menu').click()
+    get('sidebar').querySelector('h2').click()
+    assert(get('menu').getAttribute('aria-expanded') === 'true', 'Sidebar closes inside')
+    document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))
+    get('host').dispatchEvent(new KeyboardEvent('keydown', {key: '/', bubbles: true}))
+    assert(!get('finder').open, 'Shortcut overrides select')
+    document.dispatchEvent(new KeyboardEvent('keydown', {key: '/'}))
+    assert(get('finder').open && document.activeElement === get('query'), 'Search shortcut')
+    get('query').value = 'NetBird'
+    get('query').dispatchEvent(new Event('input'))
+    assert(get('results').querySelector('a[href="network.html#netbird"]'), 'Missing section search result')
+    for (const [term, page] of [
+      ['sw_vers', 'macos#workflow'], ['shell: cmd', 'windows#workflow'],
+      ['wsl --exec', 'windows#install'], ['--xcode', 'macos#register'],
+    ]) {
+      get('query').value = term
+      get('query').dispatchEvent(new Event('input'))
+      const hit = get('results').querySelector('a[href^="runner.html"]')
+      assert(hit?.getAttribute('href') === 'runner.html?os=' + page, 'Wrong platform for ' + term)
+    }
+    document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))
+    assert(!get('finder').open, 'First Escape should close search')
+    get('search').click()
+    get('query').value = '<script>impossible query'
+    get('query').dispatchEvent(new Event('input'))
+    assert(!get('results').children.length && get('results').textContent.includes('No matching'), 'Empty search')
+    get('close').click()
+    assert(!get('finder').open, 'Search stays open')
+    document.documentElement.dataset.check = 'passed'
+    document.body.textContent = count + ' site assertions passed'
+  } catch (error) {
+    const pre = document.createElement('pre')
+    pre.id = 'failure'
+    pre.textContent = error.stack
+    document.body.replaceChildren(pre)
+  }
+})
+</script>

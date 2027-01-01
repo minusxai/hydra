@@ -8,8 +8,8 @@
     Set-Variable -Name HOME -Scope Local -Value $root -Force
     if ($HOME -ne $root) { throw 'Failed to isolate HOME' }
     $bin = Join-Path $root '.hydra\bin'
-    $zip = 'hydra-v0.4.0-win32-x64.zip'
-    $linux = 'hydra-v0.4.0-linux-x64.tar.gz'
+    $zip = 'hydra-v0.4.1-win32-x64.zip'
+    $linux = 'hydra-v0.4.1-linux-x64.tar.gz'
     $sums = Join-Path $root 'SHA256SUMS.txt'
     $fixtureInstaller = Join-Path $root 'install.ps1'
     $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
@@ -32,7 +32,7 @@
     function curl.exe {
         $url = $args[-1]
         $name = ($url -split '/')[-1]
-        if ($url -ne "https://github.com/minusxai/hydra/releases/download/v0.4.0/$name" -or
+        if ($url -ne "https://github.com/minusxai/hydra/releases/download/v0.4.1/$name" -or
             $args[-3] -ne '-o' -or ($args -join ' ') -notlike '*--proto =https --proto-redir =https*') {
             throw "Unexpected request for $url"
         }
@@ -60,7 +60,7 @@
 
     try {
         $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-        'class Program { static void Main() { System.Console.WriteLine("hydra 0.4.0"); } }' |
+        'class Program { static void Main() { System.Console.WriteLine("hydra 0.4.1"); } }' |
             Set-Content -LiteralPath "$root\program.cs" -Encoding ascii
         & $compiler /nologo /target:exe "/out:$root\hydra.exe" "$root\program.cs"
         if ($LASTEXITCODE -ne 0) { throw 'Fixture build failed' }
@@ -113,7 +113,7 @@
         try { Assert-Rejected 'Replace' } finally { $lock.Dispose() }
         Remove-Item -LiteralPath "$bin\hydra.exe", "$bin\hydra-relay-linux"
         Invoke-Expression (Get-Content -Raw -LiteralPath $fixtureInstaller)
-        if ((hydra --version) -ne 'hydra 0.4.0') { throw 'Fresh install failed' }
+        if ((hydra --version) -ne 'hydra 0.4.1') { throw 'Fresh install failed' }
 
         # Use a different executable and relay so a partial upgrade is observable.
         'class Program { static void Main() { System.Threading.Thread.Sleep(30000); } }' |
@@ -142,7 +142,7 @@
             $running.Dispose()
         }
         Invoke-Expression (Get-Content -Raw -LiteralPath $fixtureInstaller)
-        if ((hydra --version) -ne 'hydra 0.4.0' -or (Get-Command hydra).Source -ne "$bin\hydra.exe") {
+        if ((hydra --version) -ne 'hydra 0.4.1' -or (Get-Command hydra).Source -ne "$bin\hydra.exe") {
             throw 'Installed CLI was not found on PATH'
         }
         if (@($env:Path -split ';' | Where-Object { $_ -eq $bin }).Count -ne 1) { throw 'Duplicate PATH' }

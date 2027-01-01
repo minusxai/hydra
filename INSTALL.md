@@ -134,13 +134,19 @@ This allows jobs, model services and volumes on the pinned peer while restrictin
 
 ## Verify a manual download
 
-Open [Hydra v0.4.0](https://github.com/minusxai/hydra/releases/tag/v0.4.0). Save `SHA256SUMS.txt` and the [archive for your OS and CPU](docs/release.md#validate-without-publishing) in a new directory. Check the exact filename before extracting. The v0.4.0 binaries are unsigned. Verify the checksum list against the digest in your trusted copy of these instructions before using it. For later signed releases, follow the [provenance checks](docs/release.md#verify-and-promote).
+Open [Hydra v0.4.1](https://github.com/minusxai/hydra/releases/tag/v0.4.1). Save `SHA256SUMS.txt` and the [archive for your OS and CPU](docs/release.md#validate-without-publishing) in a new directory. Check the exact filename before extracting. Verify the checksum list against the digest in a trusted copy of these instructions. The installers do this automatically.
+
+GitHub Actions signs the build provenance with Sigstore. To check which workflow built your archive, use an authenticated GitHub CLI and replace the filename below with yours. This verifies the release workflow, tag and exact source commit. For all seven files, run `scripts/verify-release.sh v0.4.1` in a trusted checkout. See [release verification](docs/release.md#verify-and-promote). Apple Developer ID, notarization and Windows Authenticode are separate and are not included.
+
+```sh
+gh attestation verify hydra-v0.4.1-darwin-arm64.tar.gz --repo minusxai/hydra --deny-self-hosted-runners --signer-workflow minusxai/hydra/.github/workflows/release.yml --source-ref refs/tags/v0.4.1 --source-digest 721647e2aa2ae5c196f3adc79869eef7b12b0aa7
+```
 
 On macOS or Linux, substitute your archive name. Use `sha256sum` in place of `shasum -a 256` on Linux if needed.
 
 ```sh
-file=hydra-v0.4.0-darwin-arm64.tar.gz
-printf '%s  SHA256SUMS.txt\n' 414c022686434913564735697b5d22931b1513d6e4ab495d5465105d7f8f41e9 | shasum -a 256 -c - &&
+file=hydra-v0.4.1-darwin-arm64.tar.gz
+printf '%s  SHA256SUMS.txt\n' 3bbf8cf83a5d6f9536b8d25949225ced6cf2cf1d16f0147d366fa1a54e407a1c | shasum -a 256 -c - &&
   awk -v name="$file" '$2 == name' SHA256SUMS.txt | shasum -a 256 -c - &&
   tar -xzf "$file" && ./hydra --version
 ```
@@ -148,12 +154,12 @@ printf '%s  SHA256SUMS.txt\n' 414c022686434913564735697b5d22931b1513d6e4ab495d54
 On Windows x64, use PowerShell.
 
 ```powershell
-$file = 'hydra-v0.4.0-win32-x64.zip'
-if ((Get-FileHash SHA256SUMS.txt).Hash -ne '414c022686434913564735697b5d22931b1513d6e4ab495d5465105d7f8f41e9') { throw 'Unexpected checksum list' }
+$file = 'hydra-v0.4.1-win32-x64.zip'
+if ((Get-FileHash SHA256SUMS.txt).Hash -ne '3bbf8cf83a5d6f9536b8d25949225ced6cf2cf1d16f0147d366fa1a54e407a1c') { throw 'Unexpected checksum list' }
 $hash = (Get-FileHash -Algorithm SHA256 $file).Hash
 if ((Get-Content SHA256SUMS.txt) -notcontains "$hash  $file") { throw 'Checksum mismatch' }
 Expand-Archive $file -DestinationPath .\hydra-release
 .\hydra-release\hydra.exe --version
 ```
 
-For a hub serving managed clients, verify `hydra-v0.4.0-client-bundle.tar.gz` the same way. Extract it into an empty directory with `tar -xzf hydra-v0.4.0-client-bundle.tar.gz`. Copy its `bin/` directory beside `config-hub.json`. The bundle contains all five executables and the MIT license. For a manual macOS or Windows worker, see the [Linux relay requirements](#linux-relay-and-windows-handling). Follow the [upgrade order](MIGRATION.md#upgrade-order) before replacing a running installation.
+For a hub serving managed clients, verify `hydra-v0.4.1-client-bundle.tar.gz` the same way. Extract it into an empty directory with `tar -xzf hydra-v0.4.1-client-bundle.tar.gz`. Copy its `bin/` directory beside `config-hub.json`. The bundle contains all five executables and the MIT license. For a manual macOS or Windows worker, see the [Linux relay requirements](#linux-relay-and-windows-handling). Follow the [upgrade order](MIGRATION.md#upgrade-order) before replacing a running installation.

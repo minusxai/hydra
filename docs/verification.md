@@ -2,7 +2,11 @@
 
 Use this matrix to distinguish tests that run on every change from checks that need hardware, disposable projects or authenticated peers. The original rehearsal below references pre-publication builds from private history. The public repository starts with a fresh snapshot. Check [current CI results](https://github.com/minusxai/hydra/actions) for the commit you plan to install.
 
-### Public downloads
+## Public downloads
+
+The [v0.4.1 release workflow](https://github.com/minusxai/hydra/actions/runs/53140626623) built and ran all five targets. We downloaded the [immutable release](https://github.com/minusxai/hydra/releases/tag/v0.4.1) and verified the Sigstore provenance for five binaries, six archives and the checksum list against the tagged commit. Each standalone binary and license matched its copy in the client bundle. [Verify a download](../INSTALL.md#verify-a-manual-download).
+
+## Earlier builds
 
 The [v0.4.0 release build](https://github.com/minusxai/hydra/actions/runs/53077445978) ran all five targets. All six published archives matched their checksums and contained the MIT license. The standalone executables matched the client bundle. The live installers delivered matching files on Apple Silicon, both Linux architectures, Windows PowerShell 5.1, PowerShell 7 and x64 Ubuntu under WSL. Intel macOS ran natively in CI and under Rosetta locally. This release is unsigned.
 
@@ -12,7 +16,7 @@ The downloaded Apple Silicon build ran a private GitHub change through Docker, r
 
 The [initial v0.4.1 rehearsal](https://github.com/minusxai/hydra/actions/runs/53131651872) built and ran all five targets. We verified build provenance for all six archives, the manifest and five standalone binaries. The release-tag check rejected the branch build. A modified manifest also failed verification. The downloaded Apple Silicon executable passed service, Docker recovery, volume reuse and backup migration tests. This rehearsal did not use publisher identities. Subsequent workflows reserve release attestations for tag pushes.
 
-### Public release rehearsal
+## Public release rehearsal
 
 On [`fe6ea4b`](https://github.com/minusxai/hydra/commit/fe6ea4bf17d79c44f96863082c40848b03bdde7e), [public CI](https://github.com/minusxai/hydra/actions/runs/52996141027) passed on Linux, macOS and Windows, including Docker integration and dashboard tests. [CodeQL](https://github.com/minusxai/hydra/actions/runs/52996140953) reported zero findings in four scans. The [release rehearsal](https://github.com/minusxai/hydra/actions/runs/52996382659) built and ran all five targets. The downloaded binaries matched the five standalone packages and the client bundle. All six checksum and license checks passed. The workflow skipped publication.
 
@@ -22,7 +26,7 @@ Additional checks on that revision:
 - The downloaded Apple Silicon build ran a real hub, worker and Docker job for each GitHub/GitLab and Tailscale/NetBird pairing. Each lookup left the queue unchanged. Each explicit submission printed the expected revision. These four cases used simulated provider commands and network identities. See [integration coverage](#integration-coverage) for separate live checks.
 - The service tests built the T3, Pi and PostgreSQL images in an isolated Docker engine. They checked T3 pairing, Pi RPC, PostgreSQL persistence across restarts and shared on-demand PostgreSQL cleanup after the final consumer exited.
 
-### GitHub Actions runner checks
+## GitHub Actions runner checks
 
 These runs used a disposable private repository. The third label selects the **workflow OS**, even when the host runs a different system.
 
@@ -34,7 +38,7 @@ These runs used a disposable private repository. The third label selects the **w
 
 To repeat, follow the [runner guide](../README.md#run-your-first-github-actions-job). Run the matching workflow twice and compare the runner names in Actions. Check that each registration disappears and that disabling the replacement removes the idle slot. Use a trusted repository and a dedicated account. Hydra reports the runner process exit. **GitHub Actions reports the workflow result**, including cancellation.
 
-### Original rehearsal
+## Original rehearsal
 
 The hosted release rehearsal used the source tree from `859fcfd` with one extra push trigger restricted to a temporary private branch. All 11 checks, builds and packaging jobs passed. GitHub skipped publication. We removed the temporary branch and verified that main (`3dea9ca`) and tag references remained unchanged.
 
@@ -49,13 +53,13 @@ The hosted release rehearsal used the source tree from `859fcfd` with one extra 
 
 Native totals exclude opt-in checks and child test invocations. The Linux ARM64 test executables were cross-compiled and ran in an Ubuntu VM. An earlier run used a Debian container. Use `docker run --init` when running the recovery suite in a container. With `sleep` as PID 1, the orphaned process group remained visible and the profile recovery test timed out. The same suite passed with an init process.
 
-### Public snapshot checks
+## Public snapshot checks
 
 The public snapshot extends the rehearsal with [proofs over sequences of reports](architecture.md#what-lean-checks-across-reports) and the network combinations below. A fresh extraction matched the Rust translation, Lean built the proofs and the axiom audit checked 3,929 declarations across nine modules. This count includes definitions and generated declarations. It is not a count of safety properties.
 
 For the first public snapshot (`5a514af`) on macOS ARM64, 283 native tests and 14 scheduler tests passed, excluding opt-in tests and child invocations. Chromium passed 19 dashboard tests, 74 homepage assertions and 350 interactive reference assertions. The reference generator resolves every scenario’s theorem to its source line and fails if a named theorem is missing.
 
-### Review regressions
+## Review regressions
 
 - **Cache cleanup during cancellation.** With Docker removal delayed by three seconds, the earlier worker tried to remove a mounted scratch volume three times. Both the local and downloaded macOS ARM64 workers at `859fcfd` removed the container first, then swept the volume once. The [regression test](../native/src/services/tests.rs) covers a stop-only assignment without cache metadata.
 - **Concurrent submissions.** Two Linux ARM64 workers in one disposable VM advertised one CPU core each. In three runs with the local `859fcfd` build and one run with the downloaded `859fcfd` Linux ARM64 build, eight simultaneous submissions filled both slots each time. After killing and restarting the hub mid-run, all eight jobs returned their expected output, each kept its original execution ticket and both budgets recovered. The workers used a shared Docker engine and separate loopback identity fixtures.
@@ -68,14 +72,14 @@ For the first public snapshot (`5a514af`) on macOS ARM64, 283 native tests and 1
 - **Cleanup and configuration.** Tests retained source files through pending stops and checked secret-dependent logging. A missing or renamed NetBird hub pin failed at startup before database creation. A verified GitHub completion survived restart as an observed exit without a fabricated exit code.
 - **Public contributions.** Actionlint checked the public workflow and its reusable checks. The release rehearsals ran the checks. The private rehearsal skipped the public-only trigger. See [public workflow runs](https://github.com/minusxai/hydra/actions/workflows/public.yml) for results on public commits.
 
-### Which checks used the release packages?
+## Which checks used the release packages?
 
 - **Hosted builds (`859fcfd`).** All five runners built and launched their target executable. The Linux runners also started their relays in the standard job image. Packaging succeeded and produced five target archives, one client bundle and a checksum list.
 - **Downloaded artifacts (`859fcfd`).** Verified six GitHub artifact digests, six release archive checksums and six license copies. Every standalone executable matched the corresponding build artifact and client bundle executable byte for byte. The macOS ARM64 executable passed backup migration, persistent application and cancellation checks. Both macOS executables passed crash recovery. The Linux ARM64 executable passed the two-worker restart test.
 - **Earlier packages.** The `b6e33b6` macOS ARM64 build passed port collision and listener budget checks. The `67d3ae6` rehearsal started the downloaded Windows MSVC executable and ran both Linux relays as unprivileged users. The local `bfc3a1b` packages passed backup migration, 234 Windows GNU native tests and 14 scheduler tests. That rehearsal used scheduler and proof sources from `990ca77`. Full Lean builds passed on macOS and Linux ARM64 on those sources.
 - **Earlier integrations.** Authenticated live checks for Linux upgrade, NetBird, Tart, private GitHub PR, self-managed GitLab MR and the single-use Actions runner used `f91e69b`. Its network suite passed 12 consecutive runs on macOS with 16 test threads. The macOS and Windows clients upgraded to `6f96aaf`, preserved settings and read the original file. The replacement Windows download command rejected a deliberately truncated response with curl exit code 18. Windows rollback, signed webhook and hosted overflow checks also ran on earlier builds.
 
-The packages are unsigned. The release rehearsal did not create a tag or public release. A separate local test used a recorder in place of the GitHub CLI to verify the stable and prerelease arguments and confirm that a damaged archive blocked publication.
+Those rehearsal packages were unsigned. The release rehearsal did not create a tag or public release. A separate local test used a recorder in place of the GitHub CLI to verify the stable and prerelease arguments and confirm that a damaged archive blocked publication.
 
 ## Core and operator experience
 

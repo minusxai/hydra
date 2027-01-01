@@ -74,14 +74,14 @@ window.addEventListener("load", async () => {
       check(autoBtn && autoBtn.getAttribute('aria-pressed') === 'true', 'Auto-selected OS must match runtime platform')
       check(document.querySelectorAll('[data-install-os][aria-pressed="true"]').length === 1, 'Exactly one install OS selected initially')
 
-      const releaseBase = 'https://github.com/minusxai/hydra/releases/download/v0.4.0/'
+      const releaseBase = 'https://github.com/minusxai/hydra/releases/download/v0.4.1/'
       const installCases = {
         macos: {
           cmd: 'curl -fsSL https://minusxai.github.io/hydra/install.sh | sh && export PATH="$HOME/.hydra/bin:$PATH"',
           script: 'install.sh',
           downloads: [
-            releaseBase + 'hydra-v0.4.0-darwin-arm64.tar.gz',
-            releaseBase + 'hydra-v0.4.0-darwin-x64.tar.gz',
+            releaseBase + 'hydra-v0.4.1-darwin-arm64.tar.gz',
+            releaseBase + 'hydra-v0.4.1-darwin-x64.tar.gz',
           ],
           shell: 'posix',
           secondTermPath: 'export PATH="$HOME/.hydra/bin:$PATH"',
@@ -91,8 +91,8 @@ window.addEventListener("load", async () => {
           cmd: 'curl -fsSL https://minusxai.github.io/hydra/install.sh | sh && export PATH="$HOME/.hydra/bin:$PATH"',
           script: 'install.sh',
           downloads: [
-            releaseBase + 'hydra-v0.4.0-linux-x64.tar.gz',
-            releaseBase + 'hydra-v0.4.0-linux-arm64.tar.gz',
+            releaseBase + 'hydra-v0.4.1-linux-x64.tar.gz',
+            releaseBase + 'hydra-v0.4.1-linux-arm64.tar.gz',
           ],
           shell: 'posix',
           secondTermPath: 'export PATH="$HOME/.hydra/bin:$PATH"',
@@ -102,7 +102,7 @@ window.addEventListener("load", async () => {
           cmd: 'Invoke-RestMethod https://minusxai.github.io/hydra/install.ps1 | Invoke-Expression',
           script: 'install.ps1',
           downloads: [
-            releaseBase + 'hydra-v0.4.0-win32-x64.zip',
+            releaseBase + 'hydra-v0.4.1-win32-x64.zip',
           ],
           shell: 'windows',
           secondTermPath: '$env:PATH = "$HOME\\.hydra\\bin;$env:PATH"',
@@ -172,12 +172,25 @@ window.addEventListener("load", async () => {
       if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
       document.querySelector('[data-install-os="' + expectedAutoOs + '"]').click()
 
-      // Shared release bundle, SHA256SUMS.txt, release tag link, unsigned note, and source option.
-      check(document.querySelector('a[href="' + releaseBase + 'hydra-v0.4.0-client-bundle.tar.gz"]'), 'Missing client bundle link')
-      check(document.querySelector('a[href="' + releaseBase + 'SHA256SUMS.txt"]'), 'Missing SHA256SUMS.txt link')
-      check(document.querySelector('a[href="https://github.com/minusxai/hydra/releases/tag/v0.4.0"]'), 'Missing v0.4.0 release page link')
-      const unsignedNote = installBox.querySelector('.unsigned-note')
-      check(unsignedNote && /unsigned/i.test(unsignedNote.textContent) && unsignedNote.textContent.includes('SHA256SUMS.txt'), 'Missing honest unsigned note')
+      // Shared release bundle, SHA256SUMS.txt, release tag link, provenance/signing note, and source option.
+      check(document.querySelector('a[href="' + releaseBase + 'hydra-v0.4.1-client-bundle.tar.gz"]'), 'Missing v0.4.1 client bundle link')
+      check(document.querySelector('a[href="' + releaseBase + 'SHA256SUMS.txt"]'), 'Missing v0.4.1 SHA256SUMS.txt link')
+      check(document.querySelector('a[href="https://github.com/minusxai/hydra/releases/tag/v0.4.1"]'), 'Missing v0.4.1 release page link')
+      check(!buildCleanHtml(true).includes('v0.4.0'), 'Stale v0.4.0 reference remains on homepage')
+      const provenanceNote = installBox.querySelector('.provenance-note')
+      check(
+        provenanceNote
+          && provenanceNote.textContent.includes('SHA256SUMS.txt')
+          && /\bpin\b/i.test(provenanceNote.textContent)
+          && /sigstore/i.test(provenanceNote.textContent)
+          && /provenance/i.test(provenanceNote.textContent)
+          && /without apple or microsoft publisher signatures/i.test(provenanceNote.textContent),
+        'Missing honest v0.4.1 provenance, pinned installer, and no Apple/Microsoft publisher signature note',
+      )
+      check(
+        provenanceNote.querySelector('a[href="docs/install.html#verify-a-manual-download"]'),
+        'Missing manual verification link to docs/install.html#verify-a-manual-download',
+      )
       const sourceOption = installBox.querySelector('details.source-option')
       check(sourceOption && sourceOption.textContent.includes('cargo install --locked --path native'), 'Missing source build option')
 
@@ -188,6 +201,15 @@ window.addEventListener("load", async () => {
       check(installText.includes('--os macos') && installText.includes('--os windows'), 'Missing platform setup options')
       check(installText.includes('tart-setup') && installText.includes('config-worker.json') && installText.includes('guest'), 'Missing Tart order and guest budget notes')
       check(installText.includes('~/.hydra/client') && installText.includes('PATH') && installText.includes('Tailscale.app'), 'Missing packaged client, PATH or Tailscale CLI notes')
+      check(byId('install-os-label')?.textContent.trim() === 'Host OS', 'Install switcher must be labeled Host OS')
+      check(byId('workflow-os-label')?.textContent.trim() === 'Workflow OS', 'Workflow switcher must be labeled Workflow OS')
+      check(/host os/i.test(installText) && /workflow os/i.test(installText), 'Install section must clarify host OS vs workflow OS')
+      check(installSection.querySelector('a[href="docs/runner.html"]'), 'Install section must guide users to docs/runner.html')
+      check(byId('workflow').querySelector('a[href="docs/runner.html"]'), 'Workflow section must guide users to docs/runner.html')
+      // Selecting a different host OS in #install must leave #workflow on Linux by default.
+      document.querySelector('[data-install-os="windows"]').click()
+      check(document.querySelector('[data-workflow-os="linux"]').getAttribute('aria-pressed') === 'true', 'Switching host OS must not change workflow OS')
+      document.querySelector('[data-install-os="' + expectedAutoOs + '"]').click()
       const workflowText = byId('workflow').textContent
       for (const label of ['[self-hosted, hydra, linux]', '[self-hosted, hydra, macOS]', '[self-hosted, hydra, windows]']) {
         check(workflowText.includes(label), 'Missing runner label ' + label)
@@ -270,9 +292,15 @@ window.addEventListener("load", async () => {
       check(document.querySelector('a[href="state-model.html"]'), 'Missing relative architecture state-model link')
       const repoLinks = [...document.querySelectorAll('a[href^="https://github.com/minusxai/hydra"]')]
       check(repoLinks.length >= 6, 'Expected public repo links')
-      check(document.querySelector('a[href="https://github.com/minusxai/hydra/blob/main/docs/architecture.md"]'), 'Missing architecture doc link')
-      check(document.querySelector('a[href="https://github.com/minusxai/hydra/blob/main/docs/verification.md"]'), 'Missing verification doc link')
-      check(document.querySelector('a[href="https://github.com/minusxai/hydra/blob/main/docs/integrations.md"]'), 'Missing integrations doc link')
+      // Prominent Docs links and static site guide links replacing GitHub markdown links.
+      check(document.querySelector('.site-header nav a[href="docs/index.html"]')?.textContent.includes('Docs'), 'Header nav must prominently link Docs to docs/index.html')
+      check(document.querySelector('.hero a[href="docs/index.html"]'), 'Hero must link Docs to docs/index.html')
+      check(document.querySelector('.site-footer a[href="docs/index.html"]'), 'Footer must link Docs to docs/index.html')
+      for (const page of ['runner', 'install', 'security', 'network', 'integrations', 'workflow', 'verification', 'architecture']) {
+        check(document.querySelector('a[href="docs/' + page + '.html"]'), 'Missing static docs link docs/' + page + '.html')
+      }
+      check(!document.querySelector('a[href^="docs/runner.html#"]'), 'Runner guide link must point to docs/runner.html without an anchor')
+      check(!document.querySelector('a[href*="github.com/minusxai/hydra/blob/main/"][href*=".md"]'), 'GitHub markdown guide links must be replaced by static docs/*.html links')
 
       // GitHub vs GitLab matrix coverage.
       const matrix = document.querySelector('.matrix')
@@ -346,6 +374,7 @@ window.addEventListener("load", async () => {
         const nBox = nDoc.getElementById('install-box')
         check(nBox.dataset.enhanced !== 'true', 'No-JS iframe must remain unenhanced')
         check(nWin.getComputedStyle(nBox.querySelector('.install-switcher')).display === 'none', 'No-JS hides dead OS switcher')
+        check(nWin.getComputedStyle(nBox.querySelector('.switcher-label')).display === 'none', 'No-JS hides dead Host OS label')
         check(nWin.getComputedStyle(nBox.querySelector('.copy-btn')).display === 'none', 'No-JS hides dead copy button')
         const panels = [...nDoc.querySelectorAll('[data-install-panel]')]
         check(panels.length === 3 && panels.every(p => !p.hidden && nWin.getComputedStyle(p).display !== 'none'), 'No-JS shows all three OS panels')

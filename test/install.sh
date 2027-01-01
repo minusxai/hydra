@@ -28,7 +28,7 @@ case "$*" in
   *) exit 1 ;;
 esac
 while [ "$1" != -o ]; do shift; done
-base=https://github.com/minusxai/hydra/releases/download/v0.4.0
+base=https://github.com/minusxai/hydra/releases/download/v0.4.1
 [ "$3" = "$base/${3##*/}" ]
 printf '%s\n' "${3##*/}" >> "${DOWNLOAD_LOG:-/dev/null}"
 cp "$HOME/${3##*/}" "$2"
@@ -63,8 +63,8 @@ pin_installer() {
 }
 
 package() {
-  file="hydra-v0.4.0-$1.tar.gz"
-  printf '#!/bin/sh\n# %s\necho "hydra %s"\n' "${3:-$1}" "${2:-0.4.0}" > "$HOME/hydra"
+  file="hydra-v0.4.1-$1.tar.gz"
+  printf '#!/bin/sh\n# %s\necho "hydra %s"\n' "${3:-$1}" "${2:-0.4.1}" > "$HOME/hydra"
   tar -czf "$HOME/$file" -C "$HOME" hydra
   printf '%s  %s\n' "$(sha256_file "$HOME/$file")" "$file" >> "$HOME/SHA256SUMS.txt"
 }
@@ -115,14 +115,14 @@ EOF
 chmod +x "$tmp/mv"
 reject 'Cannot replace'
 rm "$tmp/mv"
-echo broken >> "$HOME/hydra-v0.4.0-linux-arm64.tar.gz"
-reject 'Checksum mismatch for hydra-v0.4.0-linux-arm64.tar.gz'
-echo broken >> "$HOME/hydra-v0.4.0-darwin-arm64.tar.gz"
-reject 'Checksum mismatch for hydra-v0.4.0-darwin-arm64.tar.gz'
+echo broken >> "$HOME/hydra-v0.4.1-linux-arm64.tar.gz"
+reject 'Checksum mismatch for hydra-v0.4.1-linux-arm64.tar.gz'
+echo broken >> "$HOME/hydra-v0.4.1-darwin-arm64.tar.gz"
+reject 'Checksum mismatch for hydra-v0.4.1-darwin-arm64.tar.gz'
 # Swapped archives accompanied by a matching replacement checksum list must fail before any archive download.
 : > "$HOME/SHA256SUMS.txt"
-package darwin-arm64 0.4.0 swapped-darwin
-package linux-arm64 0.4.0 swapped-linux
+package darwin-arm64 0.4.1 swapped-darwin
+package linux-arm64 0.4.1 swapped-linux
 reject 'Checksum mismatch for SHA256SUMS.txt'
 test "$(cat "$DOWNLOAD_LOG")" = SHA256SUMS.txt
 : > "$HOME/SHA256SUMS.txt"

@@ -9,10 +9,5 @@ pin=$(sed -n 's/^manifest_sha256=//p' docs/install.sh)
 [[ $(awk -F"'" '/^ +\$version = / {print $2}' docs/install.ps1) == "$version" ]] || invalid_pin
 [[ $(awk -F"'" '/^ +\$manifestSha256 = / {print $2}' docs/install.ps1) == "$pin" ]] || invalid_pin
 
-# The original public release predates attestations. Remove this pin at promotion.
-if [[ $version == 0.4.0 ]]; then
-  [[ $pin == 414c022686434913564735697b5d22931b1513d6e4ab495d5465105d7f8f41e9 ]] || invalid_pin
-else
-  scripts/verify-release.sh "v$version" | grep -Fx "$pin  SHA256SUMS.txt"
-fi
+scripts/verify-release.sh "v$version" | grep -Fx "$pin  SHA256SUMS.txt"
 echo "Installer pins match v$version"

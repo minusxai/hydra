@@ -126,6 +126,7 @@ a {
   text-decoration: underline;
 }
 
+.site-header nav .nav-docs,
 .site-header nav .nav-repo {
   color: var(--signal);
   font-weight: 620;
@@ -726,6 +727,22 @@ div.steps {
   margin-bottom: 0.85rem;
 }
 
+.install-bar-start,
+.switcher-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.65rem;
+}
+
+.switcher-label {
+  font-size: 0.82rem;
+  font-weight: 680;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
 .version-pill {
   font: 600 0.8rem/1.2 var(--mono);
   color: var(--signal);
@@ -762,6 +779,7 @@ div.steps {
 }
 
 .install-box:not([data-enhanced="true"]) .install-switcher,
+.install-box:not([data-enhanced="true"]) .switcher-label,
 .install-box:not([data-enhanced="true"]) .copy-btn {
   display: none;
 }
@@ -890,7 +908,7 @@ div.steps {
   font-weight: 580;
 }
 
-.unsigned-note {
+.provenance-note {
   font-size: 0.84rem;
   line-height: 1.48;
   color: var(--muted);
@@ -1172,6 +1190,13 @@ mark {
   .install-bar {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .install-bar-start,
+  .switcher-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.4rem;
   }
 
   .version-pill {

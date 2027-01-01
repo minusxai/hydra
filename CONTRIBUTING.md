@@ -41,6 +41,7 @@ Public pull requests run the [hosted checks](.github/workflows/public.yml) on Gi
 | Change | What to run |
 | --- | --- |
 | Scheduler | Follow the [proof instructions](README.md#verifying-scheduler-changes). Review the translated Rust diff and verify again without `--write`. The native suite also checks input hashes. |
+| Guides and linked Markdown | [Rebuild the guides](docs/release.md#maintain-the-guides) with `scripts/update-docs.py`, run `python3 test/docs.py` and commit the regenerated pages and index. |
 | Documented Rust types | Run `python3 scripts/update-state-model.py`. Comment every field and update the interactive examples if behavior changed. |
 | Dashboard | Rebuild `hydra` to check the embedded assets on a live hub. |
 | Adapters | Run the [isolated runtime checks](docs/architecture.md#how-we-test-the-abstractions) and [provider tests](docs/integrations.md#try-the-same-workflow-with-two-providers) for the affected integrations. Each implementation should pass the same checks as its peers. |
