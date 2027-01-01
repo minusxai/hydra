@@ -35,7 +35,7 @@ curl -fsSL https://minusxai.github.io/hydra/install.sh | sh && export PATH="$HOM
 Invoke-RestMethod https://minusxai.github.io/hydra/install.ps1 | Invoke-Expression
 ```
 
-Run `hydra --version` to check for `hydra 0.4.0`. The [shell](docs/install.sh) and [PowerShell](docs/install.ps1) installers check the SHA-256 of each archive and put the CLI in `~/.hydra/bin` for your user. No compiler or admin access is needed. In each new terminal, run `export PATH="$HOME/.hydra/bin:$PATH"` or, in PowerShell, `$env:Path = "$HOME\.hydra\bin;$env:Path"`. You can also add that directory to your user PATH once.
+Run `hydra --version` to check for `hydra 0.4.0`. The [shell](docs/install.sh) and [PowerShell](docs/install.ps1) installers check a pinned SHA-256 digest of the release manifest, then verify each archive and put the CLI in `~/.hydra/bin` for your user. No compiler or admin access is needed. In each new terminal, run `export PATH="$HOME/.hydra/bin:$PATH"` or, in PowerShell, `$env:Path = "$HOME\.hydra\bin;$env:Path"`. You can also add that directory to your user PATH once.
 
 Upgrading? Follow the [upgrade order](MIGRATION.md#upgrade-order) and stop running Hydra processes before reinstalling.
 

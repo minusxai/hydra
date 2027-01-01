@@ -198,20 +198,20 @@ impl Fixture {
             std::thread::sleep(Duration::from_millis(200));
         }
     }
-}
 
-#[allow(dead_code)]
-pub fn hydra_service(ctx: &str, action: &str, manifest: &Path, vol: &str) -> Result<String> {
-    let out = Command::new(env!("CARGO_BIN_EXE_hydra"))
-        .env("DOCKER_CONTEXT", ctx)
-        .args(["service", action])
-        .args([manifest.as_os_str(), vol.as_ref()])
-        .output()
-        .with_context(|| format!("hydra service {action}"))?;
-    let (stdout, stderr) = (
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr),
-    );
-    ensure!(out.status.success(), "service {action}: {stdout} {stderr}");
-    Ok(stdout.trim().to_owned())
+    #[allow(dead_code)]
+    pub fn service(&self, ctx: &str, action: &str, manifest: &Path, vol: &str) -> Result<String> {
+        let out = Command::new(&self.binary)
+            .env("DOCKER_CONTEXT", ctx)
+            .args(["service", action])
+            .args([manifest.as_os_str(), vol.as_ref()])
+            .output()
+            .with_context(|| format!("hydra service {action}"))?;
+        let (stdout, stderr) = (
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr),
+        );
+        ensure!(out.status.success(), "service {action}: {stdout} {stderr}");
+        Ok(stdout.trim().to_owned())
+    }
 }

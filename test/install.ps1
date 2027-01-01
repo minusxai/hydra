@@ -1,7 +1,7 @@
 # Offline Windows test. Use a real zip, tar, SHA-256 and CLI process.
 & {
     $ErrorActionPreference = 'Stop'
-    $installer = Get-Content -Raw -LiteralPath "$PSScriptRoot\..\docs\install.ps1"
+    $sourceInstaller = "$PSScriptRoot\..\docs\install.ps1"
     $root = Join-Path $env:TEMP ("Hydra test " + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $root | Out-Null
     $originalPath = $env:Path
@@ -11,7 +11,23 @@
     $zip = 'hydra-v0.4.0-win32-x64.zip'
     $linux = 'hydra-v0.4.0-linux-x64.tar.gz'
     $sums = Join-Path $root 'SHA256SUMS.txt'
+    $fixtureInstaller = Join-Path $root 'install.ps1'
     $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+    $downloads = [Collections.Generic.List[string]]::new()
+
+    function Set-InstallerPin {
+        $pin = (Get-FileHash -LiteralPath $sums -Algorithm SHA256).Hash.ToLowerInvariant()
+        $pattern = '(?m)^([ \t]*\$manifestSha256 = )''[0-9a-f]{64}''(?=\r?$)'
+        $content = Get-Content -Raw -LiteralPath $sourceInstaller
+        if ($content -cnotmatch $pattern) {
+            throw 'Installer is missing a pinned manifest SHA-256'
+        }
+        $pinned = [regex]::Replace($content, $pattern, ('$1''' + $pin + ''''))
+        if ($pinned -eq $content) {
+            throw 'Failed to replace manifest SHA-256 in fixture installer'
+        }
+        [IO.File]::WriteAllText($fixtureInstaller, $pinned)
+    }
 
     function curl.exe {
         $url = $args[-1]
@@ -20,13 +36,16 @@
             $args[-3] -ne '-o' -or ($args -join ' ') -notlike '*--proto =https --proto-redir =https*') {
             throw "Unexpected request for $url"
         }
+        $downloads.Add($name)
         Copy-Item -LiteralPath "$root\$name" -Destination $args[-2]
         Set-Variable -Name LASTEXITCODE -Value 0 -Scope 1
     }
 
-    function Assert-Rejected($reason) {
+    function Assert-Rejected($reason, $scriptPath) {
+        if (!$scriptPath) { $scriptPath = $fixtureInstaller }
+        $downloads.Clear()
         try {
-            Invoke-Expression $installer
+            Invoke-Expression (Get-Content -Raw -LiteralPath $scriptPath)
             throw "Unexpected success"
         } catch {
             if ($_.Exception.Message -notmatch $reason) { throw }
@@ -51,26 +70,49 @@
         & $tar -czf "$root\$linux" -C $root hydra
         if ($LASTEXITCODE -ne 0) { throw 'Creating tar failed' }
         $hashes = foreach ($name in $zip, $linux) {
-            (Get-FileHash -LiteralPath "$root\$name").Hash.ToLowerInvariant() + "  $name"
+            (Get-FileHash -LiteralPath "$root\$name" -Algorithm SHA256).Hash.ToLowerInvariant() + "  $name"
         }
         New-Item -ItemType Directory -Path $bin -Force | Out-Null
         'keep' | Set-Content -LiteralPath "$root\.hydra\config-worker.json"
         'old' | Set-Content -LiteralPath "$bin\hydra.exe", "$bin\hydra-relay-linux"
+        $hashes | Set-Content -LiteralPath $sums
+        Assert-Rejected 'Checksum mismatch for SHA256SUMS\.txt' $sourceInstaller
+        if ($downloads.Count -ne 1 -or $downloads[0] -ne 'SHA256SUMS.txt') {
+            throw 'Downloaded archive after unpinned manifest mismatch'
+        }
         $hashes[0] | Set-Content -LiteralPath $sums
+        Set-InstallerPin
         Assert-Rejected 'Missing or invalid checksum'
         ($hashes + $hashes) | Set-Content -LiteralPath $sums
+        Set-InstallerPin
         Assert-Rejected 'Missing or invalid checksum'
+        $hashes | Set-Content -LiteralPath $sums
+        Set-InstallerPin
         foreach ($name in $zip, $linux) {
-            $hashes | Set-Content -LiteralPath $sums
-            Copy-Item -LiteralPath "$root\$name" -Destination "$root\$name.bak"
+            Copy-Item -LiteralPath "$root\$name" -Destination "$root\$name.bak" -Force
             Add-Content -LiteralPath "$root\$name" -Value 'broken'
-            Assert-Rejected 'Checksum mismatch'
+            Assert-Rejected ('Checksum mismatch for ' + [regex]::Escape($name))
             Copy-Item -LiteralPath "$root\$name.bak" -Destination "$root\$name" -Force
         }
+        # Swapped archive accompanied by a matching replacement checksum list must fail before any archive download.
+        Copy-Item -LiteralPath "$root\$linux" -Destination "$root\$linux.bak" -Force
+        'swapped relay' | Set-Content -LiteralPath "$root\hydra"
+        & $tar -czf "$root\$linux" -C $root hydra
+        if ($LASTEXITCODE -ne 0) { throw 'Creating swapped tar failed' }
+        $swappedHashes = foreach ($name in $zip, $linux) {
+            (Get-FileHash -LiteralPath "$root\$name" -Algorithm SHA256).Hash.ToLowerInvariant() + "  $name"
+        }
+        $swappedHashes | Set-Content -LiteralPath $sums
+        Assert-Rejected 'Checksum mismatch for SHA256SUMS\.txt'
+        if ($downloads.Count -ne 1 -or $downloads[0] -ne 'SHA256SUMS.txt') {
+            throw 'Downloaded archive after substituted manifest mismatch'
+        }
+        Copy-Item -LiteralPath "$root\$linux.bak" -Destination "$root\$linux" -Force
+        $hashes | Set-Content -LiteralPath $sums
         $lock = [IO.File]::Open("$bin\hydra-relay-linux", 'Open', 'Read', 'Read')
         try { Assert-Rejected 'Replace' } finally { $lock.Dispose() }
         Remove-Item -LiteralPath "$bin\hydra.exe", "$bin\hydra-relay-linux"
-        Invoke-Expression $installer
+        Invoke-Expression (Get-Content -Raw -LiteralPath $fixtureInstaller)
         if ((hydra --version) -ne 'hydra 0.4.0') { throw 'Fresh install failed' }
 
         # Use a different executable and relay so a partial upgrade is observable.
@@ -84,7 +126,7 @@
         try {
             if ($running.HasExited) { throw 'Test executable did not start' }
             try {
-                Invoke-Expression $installer
+                Invoke-Expression (Get-Content -Raw -LiteralPath $fixtureInstaller)
                 throw 'Installer replaced an active CLI'
             } catch {
                 if ($_.Exception.Message -notmatch 'in use') { throw }
@@ -99,7 +141,7 @@
             $running.WaitForExit()
             $running.Dispose()
         }
-        Invoke-Expression $installer
+        Invoke-Expression (Get-Content -Raw -LiteralPath $fixtureInstaller)
         if ((hydra --version) -ne 'hydra 0.4.0' -or (Get-Command hydra).Source -ne "$bin\hydra.exe") {
             throw 'Installed CLI was not found on PATH'
         }

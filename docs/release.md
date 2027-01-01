@@ -4,7 +4,7 @@ A release contains one executable for each target, the MIT license, a complete c
 
 ## Validate without publishing
 
-Once [the release workflow](../.github/workflows/release.yml) is on the default branch, run **Release** manually in GitHub Actions. Select the branch you intend to release. It runs the [cross-platform release checks](../.github/workflows/ci.yml), builds and runs all five executables and uploads a workflow artifact named `hydra-release`. Manual runs cannot publish. GitHub runner availability and the repository's Actions billing policy apply.
+Once [the release workflow](../.github/workflows/release.yml) is on the default branch, run **Release** manually in GitHub Actions. Select the branch you intend to release. It runs the [cross-platform release checks](../.github/workflows/ci.yml), builds and runs all five executables and uploads a workflow artifact named `hydra-release`. Branch rehearsals skip publisher signing, release attestations and publication. A manual run on a tag skips the build. GitHub runner availability and the repository's Actions billing policy apply.
 
 On a public repository, [pull requests and pushes to main](../.github/workflows/public.yml) use GitHub-hosted runners with read-only repository access. The public workflow calls the same checks as the release workflow and cannot publish. A private installation can use [Hydra CI](../README.md#running-this-repository-on-hydra) for routine checks on trusted code. Windows tests and builds use the same static CRT setting from [Cargo configuration](../.cargo/config.toml).
 
@@ -27,15 +27,39 @@ scripts/package-release.sh "${stage:?Run the mixed fleet build first}/bin" "$sta
 
 The macOS and Windows release jobs use the native build script to remap the build account’s home directory in Rust source locations. Before upload, each build job rejects an executable containing the literal home path. Custom `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` can override Cargo’s target flags, including path remapping and static CRT selection. Use a clean environment for release builds. Check the final binaries for local paths before sharing them, especially when dependency caches live outside the home directory.
 
+## Configure signing once
+
+Enable immutable releases and restrict creation, updates and deletion of `v*` tags to release maintainers. Create the GitHub environment `release-signing` for **tags only** matching `v*`. Use environment secrets. Never put signing keys in this repository or a build artifact.
+
+| Publisher | Required configuration |
+| --- | --- |
+| Apple | Export one **Developer ID Application** identity with its private key and matching Developer ID intermediate certificate as an encrypted PKCS#12 file. Set `HYDRA_MAC_CERT_BASE64`, `HYDRA_MAC_CERT_PASSWORD` and `HYDRA_APPLE_TEAM_ID`. For notarization use a team App Store Connect API key with `HYDRA_APPLE_KEY_BASE64` (the encoded .p8 file), `HYDRA_APPLE_KEY_ID` and `HYDRA_APPLE_ISSUER_ID`. |
+| Microsoft | Configure a validated public trust Azure Artifact Signing profile. Grant the federated identity **Artifact Signing Certificate Profile Signer** on that profile. Use GitHub OIDC with subject `repo:OWNER/REPO:environment:release-signing` and audience `api://AzureADTokenExchange`. Set `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_CERT_PROFILE` and `WINDOWS_SIGNER_SUBJECT` (the full certificate subject as Windows displays it). |
+
+Use the provider consoles and GitHub’s secret settings to transfer credentials. Base64 is encoding only. After a certificate rotation confirm the expected team and subject before releasing.
+
 ## Publish and install
 
-1. Review the [validation matrix](verification.md) for the exact revision. Complete the live checks, inspect CI results, run [the proof build](../README.md#verifying-scheduler-changes) and test a backup restore. Resolve failures before tagging.
-2. Update the version in `native/Cargo.toml` and the lockfile together. A pushed tag must be `v` followed by that exact version. Restrict who can create release tags. Only the tag publication job has repository write permission. A version with a hyphen produces a prerelease.
-3. After publication, obtain packages and checksums from the trusted release page. Verify the checksum of each downloaded file before extraction. Checksums can detect damage but cannot authenticate a compromised download source.
-4. For a stable release, update the pinned versions in both installers, the homepage, the README, the manual download instructions and their tests together. Test both installers against the published files before deploying the site. Then run the [homepage commands](https://minusxai.github.io/hydra/#install) in fresh user directories and compare each installed executable to the corresponding bundle member.
-5. Extract the client bundle into an empty directory. Its `bin/` tree is ready to stage beside the hub. An individual archive contains `hydra` or `hydra.exe` plus the license. For a manually installed macOS or Windows worker, also install the Linux binary for the Docker engine architecture beside the worker as `hydra-relay-linux`. Packaged clients fetch it from the hub. Follow [INSTALL.md](../INSTALL.md) to enroll and check the worker.
+1. Update the version in `native/Cargo.toml` and its lockfile together. Run a branch rehearsal. Review the [validation matrix](verification.md), live checks, [proof build](../README.md#verifying-scheduler-changes) and a backup restore for the revision you intend to ship.
+2. Tag the reviewed tip of main with `v` followed by the exact version. A hyphen marks a prerelease. A tag push runs the checks again. A single preflight check requires a matching version at the tip of main before the builds and signing jobs start. A missing identity, rejected notarization or invalid timestamp blocks publication.
+3. Both Mac builds require a hardened runtime, matching Developer ID and an accepted online notarization check. Windows requires a timestamped Authenticode signature from the expected publisher and SignTool verification. Linux uses signed GitHub build provenance. All platforms receive provenance for the executable, packages and checksum list.
+4. The publisher checks build provenance against the tag, workflow and commit before creating the release. A separate verification job checks the immutable release and each asset afterward. If release evidence is delayed, rerun that job alone. If a published build is wrong, issue a corrected version. Never replace released assets.
 
-The workflow produces unsigned binaries. Review platform signing and distribution requirements before giving them to users. Never advise disabling OS trust checks.
+## Verify and promote
+
+Use a recent authenticated GitHub CLI with `gh release verify`, `gh release verify-asset` and `gh attestation verify`. From a trusted checkout, run the following for the published tag.
+
+```sh
+scripts/verify-release.sh vX.Y.Z
+```
+
+The verifier downloads all seven assets into a temporary directory, verifies GitHub’s release evidence, requires build provenance from this repository’s release workflow on GitHub-hosted runners at the tagged commit, and reconstructs the checksum list. Confirm the printed commit matches the reviewed revision. Branch rehearsals cannot pass as tagged releases.
+
+For a stable version, put the verified manifest digest and version in both [shell](install.sh) and [PowerShell](install.ps1) installers. Update the homepage, README, [manual verification commands](../INSTALL.md#verify-a-manual-download) and tests together. Run `scripts/check-installer-pin.sh`, then test both installers against the published files. After deploying the site, run the [homepage commands](https://minusxai.github.io/hydra/#install) with fresh user directories and compare the CLI and relay against the verified bundle.
+
+The first public release, [v0.4.0](https://github.com/minusxai/hydra/releases/tag/v0.4.0), predates signing and immutability. Its original manifest digest is pinned separately. Remove that exception on the first signed promotion.
+
+For managed upgrades, verify the downloaded manifest against that trusted digest and the client bundle against the manifest. Extract into an empty directory, stage `bin/` beside the hub configuration and follow [the upgrade order](../MIGRATION.md#upgrade-order). For a manual macOS or Windows worker, install the matching Linux binary beside the worker as `hydra-relay-linux`. Follow [INSTALL.md](../INSTALL.md) to enroll and check the worker.
 
 ## Static website
 
