@@ -286,3 +286,175 @@ fn pending_stops_preserve_checkout_and_omit_empty_secrets_while_handling_legacy_
         json!(["TOKEN"])
     );
 }
+
+#[test]
+fn interleaved_tickets_reject_stale_swapped_and_duplicate_reports_across_restart() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cfg = json!({"db":dir.path().join("hub.db"),"devices":{"pc":{"cpu":4,"ram":4,"disk":10}}});
+    let progress = |log: &str| json!({"running":true,"log":log});
+    let exit = |code: i32, log: &str| json!({"exit":code,"log":log});
+    let send = |h: &mut crate::Hub, updates: &[(&String, &Value, Value)]| -> Result<Value> {
+        let mut body = json!({"arch":"x64","workflowVersion":1,"executionVersion":1});
+        for (id, ticket, run) in updates {
+            body["tickets"][*id] = (*ticket).clone();
+            body["runs"][*id] = run.clone();
+        }
+        h.apply("report", json!({"id":"pc","body":body}))
+    };
+    let submit = |h: &mut crate::Hub, n: u64| -> Result<String> {
+        let req = json!({"command":"true","device":"pc","cpu":n,"ram":n});
+        Ok(s(&h.apply("submit", req)?["id"]).to_owned())
+    };
+    let ticket_of = |reply: &Value, id: &str| -> Value {
+        arr(&reply["jobs"]).iter().find(|j| j["id"] == id).unwrap()["execution"]["ticket"].clone()
+    };
+    let check_job = |h: &crate::Hub, id: &str, st: Status, exit: Option<i64>, log: &str| {
+        let j = h.fleet.job(id).unwrap();
+        assert_eq!((j.state.status, j.output.exit), (st, exit));
+        assert_eq!(j.output.log.as_deref(), Some(log));
+    };
+    let check_cap = |h: &crate::Hub, used: f64, free: f64, ram: f64, disk: f64| -> Result<()> {
+        let d = h.fleet.device("pc")?;
+        assert_eq!([&d["used"], &d["free"]], [&num(used), &num(free)]);
+        assert_eq!([&d["ramFree"], &d["diskFree"]], [&num(ram), &num(disk)]);
+        let want = json!({"cpu":num(free),"ram":num(ram),"disk":num(disk)});
+        assert_eq!(h.fleet.resources()["nodes"][0]["available"], want);
+        Ok(())
+    };
+
+    let mut hub = crate::Hub::open(cfg.clone())?;
+    send(&mut hub, &[])?;
+    // Two 2c/2g jobs saturate pc; a 3c/3g sentinel only fits once both finish (or on double-release).
+    let a = submit(&mut hub, 2)?;
+    let b = submit(&mut hub, 2)?;
+    let c = submit(&mut hub, 3)?;
+    check_cap(&hub, 4., 0., 0., 8.)?;
+    let offered = send(&mut hub, &[])?;
+    let (a0, b0) = (ticket_of(&offered, &a), ticket_of(&offered, &b));
+    assert!(a0["id"].is_string() && a0["id"] != b0["id"]);
+    assert_eq!((&a0["revision"], &b0["revision"]), (&json!(0), &json!(0)));
+
+    // Interleave progress: advance A to rev 1, then mix stale A rev 0 with valid B rev 0.
+    let a1 = ticket_of(&send(&mut hub, &[(&a, &a0, progress("a1"))])?, &a);
+    let mixed = send(
+        &mut hub,
+        &[(&a, &a0, progress("old")), (&b, &b0, progress("b1"))],
+    )?;
+    let b1 = ticket_of(&mixed, &b);
+    assert_eq!(ticket_of(&mixed, &a), a1);
+    assert_eq!((&a1["revision"], &b1["revision"]), (&json!(1), &json!(1)));
+    check_job(&hub, &a, Status::Running, None, "a1");
+    check_job(&hub, &b, Status::Running, None, "b1");
+
+    // Restart with both tickets in flight. Reject swapped, stale and future revisions.
+    drop(hub);
+    let mut hub = crate::Hub::open(cfg.clone())?;
+    check_cap(&hub, 4., 0., 0., 8.)?;
+    let exec_a = hub.fleet.job(&a).unwrap().state.execution.as_ref().unwrap();
+    assert!(!exec_a.running);
+    let future = |t: &Value| json!({"id":t["id"],"revision":2});
+    for bad in [
+        [(&a, &b1, exit(0, "swap")), (&b, &a1, exit(1, "swap"))],
+        [(&a, &a0, exit(0, "old")), (&b, &b0, progress("old"))],
+        [
+            (&a, &future(&a1), json!({"exit":0})),
+            (&b, &future(&b1), json!({"exit":0})),
+        ],
+    ] {
+        let reply = send(&mut hub, &bad)?;
+        assert_eq!(ticket_of(&reply, &a), a1);
+        assert_eq!(ticket_of(&reply, &b), b1);
+        check_job(&hub, &a, Status::Running, None, "a1");
+        check_job(&hub, &b, Status::Running, None, "b1");
+        check_job(&hub, &c, Status::Queued, None, "");
+        check_cap(&hub, 4., 0., 0., 8.)?;
+    }
+
+    // Complete A alongside valid progress on B: capacity releases once and sentinel C stays queued.
+    let done_a = send(
+        &mut hub,
+        &[(&a, &a1, exit(0, "a-done")), (&b, &b1, progress("b2"))],
+    )?;
+    let b2 = ticket_of(&done_a, &b);
+    let a_ended = hub.fleet.job(&a).unwrap().state.ended.expect("A ended");
+    assert_eq!(arr(&done_a["jobs"]).len(), 1);
+    assert_eq!(b2["revision"], 2);
+    check_job(&hub, &a, Status::Succeeded, Some(0), "a-done");
+    check_job(&hub, &c, Status::Queued, None, "");
+    check_cap(&hub, 2., 2., 2., 9.)?;
+
+    // Restart with A archived and B in flight. Replays must not release capacity twice.
+    drop(hub);
+    let mut hub = crate::Hub::open(cfg.clone())?;
+    check_cap(&hub, 2., 2., 2., 9.)?;
+    for dup in [
+        [
+            (&a, &a1, json!({"exit":1,"error":"dup","log":"a-dup"})),
+            (&b, &b1, exit(1, "b-old")),
+        ],
+        [(&a, &a0, exit(2, "a-old")), (&b, &a1, exit(0, "a-on-b"))],
+    ] {
+        let reply = send(&mut hub, &dup)?;
+        assert_eq!(arr(&reply["jobs"]).len(), 1);
+        assert_eq!(ticket_of(&reply, &b), b2);
+        check_job(&hub, &a, Status::Succeeded, Some(0), "a-done");
+        assert_eq!(hub.fleet.job(&a).unwrap().state.ended, Some(a_ended));
+        check_job(&hub, &b, Status::Running, None, "b2");
+        check_job(&hub, &c, Status::Queued, None, "");
+        check_cap(&hub, 2., 2., 2., 9.)?;
+    }
+
+    // Complete B alongside duplicate terminal for A: only now does C fit with a fresh ticket.
+    let done_b = send(
+        &mut hub,
+        &[(&a, &a1, exit(9, "ignored")), (&b, &b2, exit(0, "b-done"))],
+    )?;
+    let c0 = ticket_of(&done_b, &c);
+    assert!(c0["id"].is_string() && c0["id"] != a0["id"] && c0["id"] != b0["id"]);
+    assert_eq!(c0["revision"], 0);
+    let b_ended = hub.fleet.job(&b).unwrap().state.ended.expect("B ended");
+    check_cap(&hub, 3., 1., 1., 9.)?;
+
+    // A and B are closed. Neither can finish C, even when reported under C's ID.
+    let replay = send(
+        &mut hub,
+        &[
+            (&a, &a1, exit(1, "")),
+            (&b, &b2, exit(1, "")),
+            (&c, &b2, exit(0, "bad")),
+        ],
+    )?;
+    assert_eq!(ticket_of(&replay, &c), c0);
+    check_job(&hub, &c, Status::Running, None, "");
+    check_cap(&hub, 3., 1., 1., 9.)?;
+    let done_c = send(&mut hub, &[(&c, &c0, exit(0, "c-done"))])?;
+    assert_eq!(done_c["jobs"], json!([]));
+    let c_ended = hub.fleet.job(&c).unwrap().state.ended.expect("C ended");
+    let replay = send(
+        &mut hub,
+        &[
+            (&a, &a1, exit(1, "")),
+            (&b, &b2, exit(1, "")),
+            (&c, &c0, exit(1, "")),
+        ],
+    )?;
+    assert_eq!(replay["jobs"], json!([]));
+    check_cap(&hub, 0., 4., 4., 10.)?;
+
+    drop(hub);
+    let hub = crate::Hub::open(cfg)?;
+    check_cap(&hub, 0., 4., 4., 10.)?;
+    for (id, log, ended) in [
+        (&a, "a-done", a_ended),
+        (&b, "b-done", b_ended),
+        (&c, "c-done", c_ended),
+    ] {
+        check_job(&hub, id, Status::Succeeded, Some(0), log);
+        let j = hub.fleet.job(id).unwrap();
+        assert_eq!(j.state.ended, Some(ended));
+        assert!(j.state.execution.as_ref().unwrap().finished);
+        let row = hub.store.query(&json!({"kind":"jobs","id":id}))?;
+        assert_eq!(row["item"]["log"], log);
+    }
+    Ok(())
+}

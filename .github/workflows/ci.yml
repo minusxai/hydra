@@ -50,6 +50,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./test/install.ps1
+      - name: Check the restricted WireGuard reader offline
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./test/wireguard-reader.ps1
       - name: Use the Windows release target for tests
         if: runner.os == 'Windows'
         shell: bash
