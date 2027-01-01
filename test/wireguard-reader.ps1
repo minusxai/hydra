@@ -40,3 +40,6 @@ try {
     } finally { $pipe.Dispose() }
     'WireGuard reader tests passed'
 } finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+# GitHub Actions propagates the last native exit code, including the expected
+# rejection above. Report success only after all assertions and cleanup pass.
+$global:LASTEXITCODE = 0
