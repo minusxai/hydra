@@ -4,6 +4,7 @@ set -eu
 umask 077
 
 version=0.4.0
+manifest_sha256=414c022686434913564735697b5d22931b1513d6e4ab495d5465105d7f8f41e9
 base="https://github.com/minusxai/hydra/releases/download/v$version"
 
 fail() {
@@ -16,6 +17,15 @@ download() {
     -o "$stage/$1" "$base/$1" </dev/null || fail "Cannot download $1"
 }
 
+verify_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    digest=$(sha256sum < "$stage/$1")
+  else
+    digest=$(shasum -a 256 < "$stage/$1")
+  fi
+  [ -n "$2" ] && [ "${digest%% *}" = "$2" ] || fail "Checksum mismatch for $1"
+}
+
 # Only write the expected member to a private file. Never unpack over an install.
 prepare() {
   file="hydra-v$version-$1.tar.gz"
@@ -26,12 +36,7 @@ prepare() {
   ' "$stage/SHA256SUMS.txt")
   [ -n "$expected" ] || fail "Missing or invalid checksum entry for $file"
   download "$file"
-  if command -v sha256sum >/dev/null 2>&1; then
-    digest=$(sha256sum < "$stage/$file")
-  else
-    digest=$(shasum -a 256 < "$stage/$file")
-  fi
-  [ "${digest%% *}" = "$expected" ] || fail "Checksum mismatch for $file"
+  verify_sha256 "$file" "$expected"
   tar -xzOf "$stage/$file" hydra > "$stage/$2"
   [ -s "$stage/$2" ] || fail "Missing executable in $file"
   chmod 755 "$stage/$2"
@@ -58,6 +63,7 @@ main() {
   trap 'rm -rf "$stage"' EXIT
   trap 'exit 1' HUP INT TERM
   download SHA256SUMS.txt
+  verify_sha256 SHA256SUMS.txt "$manifest_sha256"
   prepare "$os-$arch" hydra
   [ "$("$stage/hydra" --version </dev/null)" = "hydra $version" ] || fail "Unexpected hydra version"
 

@@ -3,7 +3,7 @@
 mod common;
 
 use anyhow::{bail, ensure, Context, Result};
-use common::{free_port, hydra_service, Fixture};
+use common::{free_port, Fixture};
 use serde_json::{json, Value};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -170,19 +170,19 @@ fn recipe(file: &str, svc: &str, img: &str) -> Result<Value> {
 }
 
 fn start_app(f: &Fixture, ctx: &str, m: &Path, vol: &str, ctr: &str) -> Result<Value> {
-    hydra_service(ctx, "start", m, vol)?;
+    f.service(ctx, "start", m, vol)?;
     f.wait_state(ctr, 90, |s| {
         s["services"]
             .as_array()
             .is_some_and(|v| v.iter().any(|x| x["name"] == ctr && x["status"] == "ready"))
     })?;
-    let info: Value = serde_json::from_str(&hydra_service(ctx, "inspect", m, vol)?)?;
+    let info: Value = serde_json::from_str(&f.service(ctx, "inspect", m, vol)?)?;
     assert_eq!(info["running"], true);
     Ok(info)
 }
 
 fn stop_app(f: &Fixture, ctx: &str, m: &Path, vol: &str) -> Result<()> {
-    hydra_service(ctx, "stop", m, vol)?;
+    f.service(ctx, "stop", m, vol)?;
     f.wait_state("removed", 60, |s| s["services"] == json!([]))?;
     assert_eq!(f.available()?, json!({"cpu":4,"ram":4,"disk":1}));
     Ok(())
@@ -266,7 +266,7 @@ fn persistent_t3_pi_and_postgres_end_to_end() -> Result<()> {
         let spec = recipe("postgres.yaml", &format!("qa-pg-{run}"), &imgs[0].1)?;
         let (m, c) = d.stage(f.dir.path(), &vol, "postgres.yaml", spec)?;
         let first = start_app(&f, &ctx, &m, &vol, &c)?;
-        hydra_service(&ctx, "start", &m, &vol)?;
+        f.service(&ctx, "start", &m, &vol)?;
         assert!(f.api("delete", json!({"id":vol})).is_err());
         assert_eq!(f.available()?, json!({"cpu":3,"ram":3,"disk":1}));
         let ports = d.inspect(&c, "{{json .NetworkSettings.Ports}}")?;
@@ -282,8 +282,8 @@ fn persistent_t3_pi_and_postgres_end_to_end() -> Result<()> {
         d.psql(&c, &sql)?;
 
         stop_app(&f, &ctx, &m, &vol)?;
-        hydra_service(&ctx, "stop", &m, &vol)?;
-        assert!(hydra_service(&ctx, "inspect", &m, &vol).is_err());
+        f.service(&ctx, "stop", &m, &vol)?;
+        assert!(f.service(&ctx, "inspect", &m, &vol).is_err());
 
         let second = start_app(&f, &ctx, &m, &vol, &c)?;
         assert_ne!(first["id"], second["id"], "Restart must replace container");
@@ -445,7 +445,7 @@ fn persistent_t3_pi_and_postgres_end_to_end() -> Result<()> {
 fn docker_on_demand_postgres_survives_until_the_last_consumer_exits() -> Result<()> {
     let ctx = std::env::var("HYDRA_TEST_DOCKER")?;
     ensure!(!ctx.trim().is_empty(), "Empty HYDRA_TEST_DOCKER");
-    let mut f = Fixture::new()?;
+    let mut f = Fixture::candidate()?;
     let _hub = f.start()?;
     let _worker = f.start_worker(&ctx)?;
     let d = Docker {

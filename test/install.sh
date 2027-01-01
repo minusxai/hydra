@@ -3,7 +3,7 @@
 set -eu
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-export HOME="$tmp/user home" PATH="$tmp:$PATH"
+export HOME="$tmp/user home" PATH="$tmp:$PATH" DOWNLOAD_LOG="$tmp/downloads.log"
 bin="$HOME/.hydra/bin"
 mkdir -p "$bin"
 echo keep > "$HOME/.hydra/config-worker.json"
@@ -19,6 +19,7 @@ esac
 while [ "$1" != -o ]; do shift; done
 base=https://github.com/minusxai/hydra/releases/download/v0.4.0
 [ "$3" = "$base/${3##*/}" ]
+printf '%s\n' "${3##*/}" >> "${DOWNLOAD_LOG:-/dev/null}"
 cp "$HOME/${3##*/}" "$2"
 EOF
 cat > "$tmp/uname" <<'EOF'
@@ -35,21 +36,32 @@ echo "$ENGINE"
 EOF
 chmod +x "$tmp/curl" "$tmp/uname" "$tmp/sysctl" "$tmp/docker"
 
+sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    hash=$(sha256sum < "$1")
+  else
+    hash=$(shasum -a 256 < "$1")
+  fi
+  printf '%s\n' "${hash%% *}"
+}
+
+pin_installer() {
+  pin=$(sha256_file "$HOME/SHA256SUMS.txt")
+  sed "s/^manifest_sha256=[0-9a-f]\\{64\\}\$/manifest_sha256=$pin/" docs/install.sh > "$tmp/install.sh"
+  grep -qx "manifest_sha256=$pin" "$tmp/install.sh"
+}
+
 package() {
   file="hydra-v0.4.0-$1.tar.gz"
-  printf '#!/bin/sh\n# %s\necho "hydra %s"\n' "$1" "${2:-0.4.0}" > "$HOME/hydra"
+  printf '#!/bin/sh\n# %s\necho "hydra %s"\n' "${3:-$1}" "${2:-0.4.0}" > "$HOME/hydra"
   tar -czf "$HOME/$file" -C "$HOME" hydra
-  if command -v sha256sum >/dev/null; then
-    hash=$(sha256sum < "$HOME/$file")
-  else
-    hash=$(shasum -a 256 < "$HOME/$file")
-  fi
-  printf '%s  %s\n' "${hash%% *}" "$file" >> "$HOME/SHA256SUMS.txt"
+  printf '%s  %s\n' "$(sha256_file "$HOME/$file")" "$file" >> "$HOME/SHA256SUMS.txt"
 }
 for target in linux-x64 linux-arm64 darwin-arm64 darwin-x64; do package "$target"; done
+pin_installer
 
 check() {
-  OS=$1 CPU=$2 TRANSLATED=$3 ENGINE=$4 sh < docs/install.sh
+  OS=$1 CPU=$2 TRANSLATED=$3 ENGINE=$4 sh < "$tmp/install.sh"
   grep -qx "# $5" "$bin/hydra"
   if [ "$1" = Darwin ]; then
     grep -qx "# $6" "$bin/hydra-relay-linux"
@@ -67,7 +79,9 @@ check Darwin arm64 0 'linux amd64' darwin-arm64 linux-x64
 cp "$bin/hydra" "$tmp/original"
 cp "$bin/hydra-relay-linux" "$tmp/relay"
 reject() {
-  if OS=Darwin CPU="${2:-arm64}" ENGINE='' sh < docs/install.sh 2>"$tmp/error"; then
+  script="${3:-$tmp/install.sh}"
+  : > "$DOWNLOAD_LOG"
+  if OS=Darwin CPU="${2:-arm64}" ENGINE='' sh < "$script" 2>"$tmp/error"; then
     echo "Expected failure: $1" >&2
     exit 1
   fi
@@ -76,6 +90,8 @@ reject() {
   cmp "$bin/hydra-relay-linux" "$tmp/relay"
   test -z "$(find "$bin" -name '.install.*')"
 }
+reject 'Checksum mismatch for SHA256SUMS.txt' arm64 docs/install.sh
+test "$(cat "$DOWNLOAD_LOG")" = SHA256SUMS.txt
 reject 'Unsupported CPU' i386
 # Fail the second rename, after staging a different Linux relay.
 REAL_MV=$(command -v mv)
@@ -89,14 +105,23 @@ chmod +x "$tmp/mv"
 reject 'Cannot replace'
 rm "$tmp/mv"
 echo broken >> "$HOME/hydra-v0.4.0-linux-arm64.tar.gz"
-reject 'Checksum mismatch'
+reject 'Checksum mismatch for hydra-v0.4.0-linux-arm64.tar.gz'
 echo broken >> "$HOME/hydra-v0.4.0-darwin-arm64.tar.gz"
-reject 'Checksum mismatch'
+reject 'Checksum mismatch for hydra-v0.4.0-darwin-arm64.tar.gz'
+# Swapped archives accompanied by a matching replacement checksum list must fail before any archive download.
 : > "$HOME/SHA256SUMS.txt"
+package darwin-arm64 0.4.0 swapped-darwin
+package linux-arm64 0.4.0 swapped-linux
+reject 'Checksum mismatch for SHA256SUMS.txt'
+test "$(cat "$DOWNLOAD_LOG")" = SHA256SUMS.txt
+: > "$HOME/SHA256SUMS.txt"
+pin_installer
 reject 'Missing or invalid checksum'
 package darwin-arm64 0.3.0
+pin_installer
 reject 'Unexpected hydra version'
 package darwin-arm64
+pin_installer
 reject 'Missing or invalid checksum'
 grep -qx keep "$HOME/.hydra/config-worker.json"
 grep -qx keep "$HOME/.profile"

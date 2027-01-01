@@ -3,6 +3,7 @@
 & {
     $ErrorActionPreference = 'Stop'
     $version = '0.4.0'
+    $manifestSha256 = '414c022686434913564735697b5d22931b1513d6e4ab495d5465105d7f8f41e9'
     $base = "https://github.com/minusxai/hydra/releases/download/v$version"
     $arch = $env:PROCESSOR_ARCHITEW6432
     if (!$arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
@@ -20,15 +21,19 @@
         return $path
     }
 
+    function Assert-HydraHash($path, $expected, $name) {
+        if (!$expected -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $expected) {
+            throw "Checksum mismatch for $name"
+        }
+    }
+
     function Expand-HydraFile($target, $member) {
         $name = "hydra-v$version-$target"
         $pattern = '^([0-9a-f]{64})  ' + [regex]::Escape($name) + '$'
         $lines = @($checksums -match $pattern)
         if ($lines.Count -ne 1) { throw "Missing or invalid checksum entry for $name" }
         $path = Get-HydraFile $name
-        if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $lines[0].Substring(0,64)) {
-            throw "Checksum mismatch for $name"
-        }
+        Assert-HydraHash $path $lines[0].Substring(0,64) $name
         & $tar -xf $path -C $stage $member
         if ($LASTEXITCODE -ne 0) { throw "Failed to extract $member from $name" }
         $file = Get-Item -LiteralPath (Join-Path $stage $member)
@@ -38,7 +43,9 @@
     New-Item -ItemType Directory -Path $stage -Force | Out-Null
     $cleanup = $true
     try {
-        $checksums = @(Get-Content -LiteralPath (Get-HydraFile 'SHA256SUMS.txt'))
+        $checksumPath = Get-HydraFile 'SHA256SUMS.txt'
+        Assert-HydraHash $checksumPath $manifestSha256 'SHA256SUMS.txt'
+        $checksums = @(Get-Content -LiteralPath $checksumPath)
         Expand-HydraFile 'win32-x64.zip' 'hydra.exe'
         Expand-HydraFile 'linux-x64.tar.gz' 'hydra'
         Rename-Item -LiteralPath "$stage\hydra" -NewName 'hydra-relay-linux'

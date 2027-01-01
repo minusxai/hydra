@@ -3,7 +3,7 @@
 mod common;
 
 use anyhow::{ensure, Context, Result};
-use common::{hydra_service, Fixture};
+use common::Fixture;
 use hmac::{Hmac, Mac};
 use reqwest::blocking::RequestBuilder;
 use serde_json::{json, Value};
@@ -520,7 +520,7 @@ fn mounted_jobs_require_volume_support_even_after_hub_restart() -> Result<()> {
 #[ignore = "requires a dedicated HYDRA_TEST_DOCKER context and Linux job image"]
 fn docker_real_worker_writes_and_reads_volume_across_jobs() -> Result<()> {
     let context = std::env::var("HYDRA_TEST_DOCKER")?;
-    let mut f = Fixture::new()?;
+    let mut f = Fixture::candidate()?;
     let _hub = f.start()?;
     let _worker = f.start_worker(&context)?;
     let wait = |e: &str, ready: &dyn Fn(&Value) -> bool| f.wait_state(e, 120, ready);
@@ -557,7 +557,7 @@ fn docker_real_worker_writes_and_reads_volume_across_jobs() -> Result<()> {
             hydra::worker::IMAGE
         ),
     )?;
-    let service = |action: &str| hydra_service(&context, action, &manifest, volume);
+    let service = |action: &str| f.service(&context, action, &manifest, volume);
     service("start")?;
     let pending = wait("capacity wait", &|s| {
         s["services"][0]["status"] == "pending"
@@ -799,7 +799,7 @@ esac
 #[ignore = "requires a dedicated HYDRA_TEST_DOCKER context and Linux job image"]
 fn docker_lost_engine_cannot_free_a_live_container_after_worker_crash() -> Result<()> {
     let context = std::env::var("HYDRA_TEST_DOCKER")?;
-    let mut f = Fixture::new()?;
+    let mut f = Fixture::candidate()?;
     let _hub = f.start()?;
     let first = f.start_worker(&context)?;
     f.wait_state("worker", 60, |s| s["devices"][0]["online"] == true)?;
