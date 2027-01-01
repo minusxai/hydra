@@ -92,9 +92,22 @@ set -euo pipefail
 sub=${1:-}
 shift || true
 
-# Guard: script must never touch user login keychain, default keychain, or search list.
+# Only the search list can change. Never modify an existing keychain.
 case "$sub" in
-  list-keychains|default-keychain)
+  list-keychains)
+    [[ "$1 $2" == "-d user" ]] || exit 99
+    if [[ $# == 2 ]]; then
+      printf '    "/original path/a"\n    "/original path/b"\n'
+    elif [[ $# == 6 && "$3" == -s && "$4" == "$(cat "$MOCK_STATE/kc_path")" && "$5" == '/original path/a' && "$6" == '/original path/b' ]]; then
+      touch "$MOCK_STATE/added"
+    elif [[ $# == 5 && "$3" == -s && "$4" == '/original path/a' && "$5" == '/original path/b' ]]; then
+      rm -f "$MOCK_STATE/added"
+    else
+      exit 99
+    fi
+    exit 0
+    ;;
+  default-keychain)
     echo "FORBIDDEN user keychain mutation: security $sub" >&2
     exit 99
     ;;
@@ -170,7 +183,11 @@ case "$sub" in
       exit 1
     fi
     ;;
+  find-certificate)
+    [[ "$2" == 'Developer ID Certification Authority' && "$3" == "$(cat "$MOCK_STATE/kc_path")" && "${MOCK_NO_CHAIN:-0}" == 0 ]] || exit 92
+    ;;
   find-identity)
+    [[ -f "$MOCK_STATE/added" ]] || exit 92
     printf 'security find-identity\n' >>"$MOCK_LOG"
     [[ $# -eq 4 && "$1" == -v && "$2" == -p && "$3" == codesigning ]] || exit 92
     [[ "$4" == "$(cat "$MOCK_STATE/kc_path")" ]] || exit 92
@@ -356,6 +373,7 @@ reset_case() {
 
 assert_clean_and_no_leaks() {
   local out_file=$1
+  [[ ! -e "$mock_state/added" ]] || { echo "Search list not restored" >&2; exit 1; }
   local leftovers
   leftovers=$(find "$RUNNER_TEMP" -mindepth 1 -maxdepth 2 2>/dev/null || true)
   if [[ -n "$leftovers" ]]; then
@@ -601,8 +619,13 @@ export MOCK_DISPLAY_OUT
 run_expect_failure 'missing secure timestamp' 'missing a secure timestamp' 1 "$target"
 
 reset_case
-export MOCK_GATEKEEPER_FAIL_UNTIL=3
+export MOCK_GATEKEEPER_FAIL_UNTIL=13
 run_expect_failure 'Gatekeeper notarization rejected' 'Gatekeeper notarization verification failed' 1 "$target"
+
+reset_case
+export MOCK_NO_CHAIN=1
+run_expect_failure 'incomplete certificate chain' 'Include the Developer ID intermediate' 1 "$target"
+unset MOCK_NO_CHAIN
 
 # 10. Missing required command fails closed.
 reset_case

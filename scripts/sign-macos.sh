@@ -105,12 +105,17 @@ tmp_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 workdir=$(mktemp -d "${tmp_root%/}/hydra-sign-macos.XXXXXX")
 chmod 700 "$workdir"
 keychain=""
+original=()
+restore_search() {
+  security list-keychains -d user -s "${original[@]}" >/dev/null 2>&1
+}
 
 cleanup() {
   local status=$?
   set +e
   if [[ -n "$keychain" && -e "$keychain" ]]; then
-    security delete-keychain "$keychain" >/dev/null 2>&1 || true
+    security delete-keychain "$keychain" >/dev/null 2>&1
+    restore_search || status=1
   fi
   if [[ -n "${workdir:-}" && -d "$workdir" ]]; then
     rm -rf "$workdir"
@@ -132,8 +137,14 @@ fi
 kc_pass=$(openssl rand -hex 32)
 [[ -n "$kc_pass" ]] || die 'Failed to generate temporary keychain password'
 
-# Use an isolated temporary keychain without altering the user's login keychain,
-# default keychain, or keychain search list.
+# codesign --keychain restricts identity selection, but chain construction uses
+# the search list. Preserve the runner's original entries, including spaces.
+security list-keychains -d user >"$workdir/keychains" || die 'Cannot read keychain search list'
+while IFS= read -r entry; do
+  [[ $entry =~ ^[[:space:]]*\"([^\"]+)\"[[:space:]]*$ ]] || die 'Unexpected keychain path'
+  original+=("${BASH_REMATCH[1]}")
+done <"$workdir/keychains"
+(( ${#original[@]} > 0 )) || die 'Missing runner keychain search list'
 keychain="$workdir/signing.keychain-db"
 security create-keychain -p "$kc_pass" "$keychain" >/dev/null 2>&1 \
   || die 'Failed to create temporary keychain'
@@ -150,6 +161,10 @@ security import "$p12_path" \
   -T /usr/bin/security >/dev/null 2>&1 \
   || die 'Failed to import PKCS#12 certificate into temporary keychain'
 rm -f "$p12_path"
+security find-certificate -c "Developer ID Certification Authority" "$keychain" >/dev/null 2>&1 \
+  || die 'Include the Developer ID intermediate certificate in the PKCS#12 export'
+security list-keychains -d user -s "$keychain" "${original[@]}" >/dev/null 2>&1 \
+  || die 'Cannot add temporary keychain for certificate chain verification'
 security set-key-partition-list \
   -S apple-tool:,apple:,codesign: \
   -s \
@@ -186,7 +201,8 @@ codesign \
   "$target" >/dev/null 2>&1 \
   || die "codesign failed for $target"
 
-security delete-keychain "$keychain" >/dev/null 2>&1 || true
+restore_search || die 'Failed to restore keychain search list'
+security delete-keychain "$keychain" >/dev/null 2>&1 || die 'Failed to remove temporary keychain'
 keychain=""
 
 verify_signature_metadata "$target"
@@ -225,12 +241,12 @@ verify_signature_metadata "$target"
 # notarization check and explicit Developer ID + Team ID + notarized requirement.
 gatekeeper_req="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"${HYDRA_APPLE_TEAM_ID}\" and notarized"
 gatekeeper_ok=0
-for attempt in 1 2 3; do
+for attempt in {1..13}; do
   if codesign --verify --strict --verbose=4 --check-notarization -R="$gatekeeper_req" "$target" >/dev/null 2>&1; then
     gatekeeper_ok=1
     break
   fi
-  if (( attempt < 3 )); then
+  if (( attempt < 13 )); then
     sleep 5
   fi
 done

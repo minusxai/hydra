@@ -4,7 +4,7 @@ A release contains one executable for each target, the MIT license, a complete c
 
 ## Validate without publishing
 
-Once [the release workflow](../.github/workflows/release.yml) is on the default branch, run **Release** manually in GitHub Actions. Select the branch you intend to release. It runs the [cross-platform release checks](../.github/workflows/ci.yml), builds and runs all five executables and uploads a workflow artifact named `hydra-release`. Branch rehearsals attest the build outputs but skip publisher signing and publication. A manual run on a tag skips the build. GitHub runner availability and the repository's Actions billing policy apply.
+Once [the release workflow](../.github/workflows/release.yml) is on the default branch, run **Release** manually in GitHub Actions. Select the branch you intend to release. It runs the [cross-platform release checks](../.github/workflows/ci.yml), builds and runs all five executables and uploads a workflow artifact named `hydra-release`. Branch rehearsals skip publisher signing, release attestations and publication. A manual run on a tag skips the build. GitHub runner availability and the repository's Actions billing policy apply.
 
 On a public repository, [pull requests and pushes to main](../.github/workflows/public.yml) use GitHub-hosted runners with read-only repository access. The public workflow calls the same checks as the release workflow and cannot publish. A private installation can use [Hydra CI](../README.md#running-this-repository-on-hydra) for routine checks on trusted code. Windows tests and builds use the same static CRT setting from [Cargo configuration](../.cargo/config.toml).
 
@@ -33,7 +33,7 @@ Enable immutable releases and restrict creation, updates and deletion of `v*` ta
 
 | Publisher | Required configuration |
 | --- | --- |
-| Apple | Export one **Developer ID Application** identity with its private key as an encrypted PKCS#12 file. Set `HYDRA_MAC_CERT_BASE64`, `HYDRA_MAC_CERT_PASSWORD` and `HYDRA_APPLE_TEAM_ID`. For notarization use a team App Store Connect API key with `HYDRA_APPLE_KEY_BASE64` (the encoded .p8 file), `HYDRA_APPLE_KEY_ID` and `HYDRA_APPLE_ISSUER_ID`. |
+| Apple | Export one **Developer ID Application** identity with its private key and matching Developer ID intermediate certificate as an encrypted PKCS#12 file. Set `HYDRA_MAC_CERT_BASE64`, `HYDRA_MAC_CERT_PASSWORD` and `HYDRA_APPLE_TEAM_ID`. For notarization use a team App Store Connect API key with `HYDRA_APPLE_KEY_BASE64` (the encoded .p8 file), `HYDRA_APPLE_KEY_ID` and `HYDRA_APPLE_ISSUER_ID`. |
 | Microsoft | Configure a validated public trust Azure Artifact Signing profile. Grant the federated identity **Artifact Signing Certificate Profile Signer** on that profile. Use GitHub OIDC with subject `repo:OWNER/REPO:environment:release-signing` and audience `api://AzureADTokenExchange`. Set `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_CERT_PROFILE` and `WINDOWS_SIGNER_SUBJECT` (the full certificate subject as Windows displays it). |
 
 Use the provider consoles and GitHub’s secret settings to transfer credentials. Base64 is encoding only. After a certificate rotation confirm the expected team and subject before releasing.
@@ -41,9 +41,9 @@ Use the provider consoles and GitHub’s secret settings to transfer credentials
 ## Publish and install
 
 1. Update the version in `native/Cargo.toml` and its lockfile together. Run a branch rehearsal. Review the [validation matrix](verification.md), live checks, [proof build](../README.md#verifying-scheduler-changes) and a backup restore for the revision you intend to ship.
-2. Tag the reviewed tip of main with `v` followed by the exact version. A hyphen marks a prerelease. A tag push runs the checks again. Separate signing jobs verify the tag and commit before using publisher identities. A missing identity, rejected notarization or invalid timestamp blocks publication.
+2. Tag the reviewed tip of main with `v` followed by the exact version. A hyphen marks a prerelease. A tag push runs the checks again. A single preflight check requires a matching version at the tip of main before the builds and signing jobs start. A missing identity, rejected notarization or invalid timestamp blocks publication.
 3. Both Mac builds require a hardened runtime, matching Developer ID and an accepted online notarization check. Windows requires a timestamped Authenticode signature from the expected publisher and SignTool verification. Linux uses signed GitHub build provenance. All platforms receive provenance for the executable, packages and checksum list.
-4. The publisher checks build provenance against the tag, workflow and commit before creating the release. It verifies the immutable release and each asset afterward. If a published build is wrong, issue a corrected version. Never replace released assets.
+4. The publisher checks build provenance against the tag, workflow and commit before creating the release. A separate verification job checks the immutable release and each asset afterward. If release evidence is delayed, rerun that job alone. If a published build is wrong, issue a corrected version. Never replace released assets.
 
 ## Verify and promote
 

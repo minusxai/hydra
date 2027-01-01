@@ -6,7 +6,11 @@ Use this matrix to distinguish tests that run on every change from checks that n
 
 The [v0.4.0 release build](https://github.com/minusxai/hydra/actions/runs/53077445978) ran all five targets. All six published archives matched their checksums and contained the MIT license. The standalone executables matched the client bundle. The live installers delivered matching files on Apple Silicon, both Linux architectures, Windows PowerShell 5.1, PowerShell 7 and x64 Ubuntu under WSL. Intel macOS ran natively in CI and under Rosetta locally. This release is unsigned.
 
+On the released binaries, GitHub assigned a native Windows job that compiled and ran C# and an Apple Silicon Tart job that compiled and ran C using the macOS SDK. Both finished successfully when registration was disabled during execution. No runner registrations remained afterward.
+
 The downloaded Apple Silicon build ran a private GitHub change through Docker, registered a single-use Linux Actions runner over Tailscale and recovered a GitHub-hosted job after a hub restart. The change and hosted tests used local network identity fixtures with real GitHub requests. The same build passed Docker crash recovery, volume reuse, T3 pairing, Pi RPC, persistent PostgreSQL and shared on-demand PostgreSQL cleanup.
+
+The [initial v0.4.1 rehearsal](https://github.com/minusxai/hydra/actions/runs/53131651872) built and ran all five targets. We verified build provenance for all six archives, the manifest and five standalone binaries. The release-tag check rejected the branch build. A modified manifest also failed verification. The downloaded Apple Silicon executable passed service, Docker recovery, volume reuse and backup migration tests. This rehearsal did not use publisher identities. Subsequent workflows reserve release attestations for tag pushes.
 
 ### Public release rehearsal
 

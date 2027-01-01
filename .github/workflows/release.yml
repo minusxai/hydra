@@ -6,11 +6,29 @@ on:
 
 permissions:
   contents: read
+  attestations: read
 
 jobs:
-  checks:
-    # A rehearsal must never produce unsigned attestations for a release tag.
+  preflight:
     if: github.event_name == 'push' || github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the reviewed main revision and matching tag
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(awk -F'"' '/^version *=/{print $2; exit}' native/Cargo.toml)
+          test "$GITHUB_REF" = "refs/tags/v$version"
+          test "$GITHUB_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+
+  checks:
+    needs: preflight
     uses: ./.github/workflows/ci.yml
 
   build:
@@ -53,6 +71,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
+          retention-days: 1
           path: build/release/${{ matrix.exe }}
           if-no-files-found: error
 
@@ -65,6 +84,7 @@ jobs:
       contents: read
       id-token: write
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: macos-15, target: darwin-arm64, exe: hydra }
@@ -76,14 +96,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Require the reviewed main revision and matching tag
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(awk -F'"' '/^version *=/{print $2; exit}' native/Cargo.toml)
-          test "$GITHUB_REF" = "refs/tags/v$version"
-          test "$GITHUB_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ matrix.target }}
@@ -152,16 +164,17 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: incoming
+          pattern: ${{ github.event_name == 'push' && '{linux-*,signed-*}' || '{linux-*,darwin-*,win32-*}' }}
       - name: Select only signed Mac and Windows builds for publication
         if: github.event_name == 'push'
         run: |
           for target in darwin-arm64 darwin-x64 win32-x64; do
-            exe=hydra
-            if [[ "$target" == win32-x64 ]]; then exe=hydra.exe; fi
-            mv "incoming/signed-$target/$exe" "incoming/$target/$exe"
+            test ! -e "incoming/$target"
+            mv "incoming/signed-$target" "incoming/$target"
           done
       - run: scripts/package-release.sh incoming dist
       - name: Attest the exact archives, manifest and standalone executables
+        if: github.event_name == 'push'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
@@ -200,7 +213,24 @@ jobs:
           flags=(--repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes)
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" "${flags[@]}" hydra-* SHA256SUMS.txt
-          gh release verify "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
-          for file in SHA256SUMS.txt hydra-*; do
-            gh release verify-asset "$GITHUB_REF_NAME" "$file" --repo "$GITHUB_REPOSITORY"
+
+  # Publication is immutable. A retry must only recheck the published bytes.
+  verify:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the immutable release and its build provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for delay in 0 5 15 30 60; do
+            sleep "$delay"
+            if gh release verify "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"; then
+              exec scripts/verify-release.sh "$GITHUB_REF_NAME"
+            fi
           done
+          exit 1
