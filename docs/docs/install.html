@@ -65,15 +65,16 @@
 <p><strong>Windows x64</strong> (PowerShell)</p>
 <pre><code class="language-powershell">Invoke-RestMethod https://minusxai.github.io/hydra/install.ps1 | Invoke-Expression
 </code></pre>
-<p>Run <code>hydra --version</code> to check for <code>hydra 0.4.1</code>. The <a href="../install.sh">shell</a> and <a href="../install.ps1">PowerShell</a> installers check a pinned SHA-256 digest of the release manifest, then verify each archive and put the CLI in <code>~/.hydra/bin</code> for your user. No compiler or admin access is needed. In each new terminal, run <code>export PATH=&quot;$HOME/.hydra/bin:$PATH&quot;</code> or, in PowerShell, <code>$env:Path = &quot;$HOME\.hydra\bin;$env:Path&quot;</code>. You can also add that directory to your user PATH once.</p>
+<p>Run <code>hydra --version</code> to check for <code>hydra 0.4.1</code>. The <a href="../install.sh">shell</a> and <a href="../install.ps1">PowerShell</a> installers check a pinned SHA-256 digest of the release manifest, then verify each archive and put the CLI in <code>~/.hydra/bin</code> for your user. No compiler or admin access is needed. In each new terminal, run <code>export PATH=&quot;$HOME/.hydra/bin:$PATH&quot;</code> or, in PowerShell, <code>$env:Path = &quot;$HOME\.hydra\bin;$env:Path&quot;</code>. You can also add that directory to your user PATH once. Direct WireGuard support is not in <code>v0.4.1</code> and requires a <a href="network.html#direct-wireguard">source build from <code>main</code></a>.</p>
 <p>Upgrading? Follow the <a href="migration.html#upgrade-order">upgrade order</a> and stop running Hydra processes before reinstalling.</p>
 <p>Prefer a manual install? <a href="https://github.com/minusxai/hydra/releases/tag/v0.4.1">Download the archive and checksums</a> and follow the <a href="install.html#verify-a-manual-download">verification instructions</a>. GitHub Actions signs the build provenance with Sigstore. The binaries lack Apple Developer ID and Windows Authenticode signatures. On macOS and Windows, the installers also stage the Linux relay beside the CLI for Docker jobs. On a Mac the installer uses the active Linux Docker engine’s architecture, falling back to the Mac’s own CPU. Windows assumes an x64 engine. For other configurations see <a href="install.html#linux-relay-and-windows-handling">manual relay setup</a>. <a href="install.html#add-a-device">Joining an existing hub</a> and starting background services are separate steps.</p>
 <h2 id="add-a-device">Join an existing hub</h2>
 <p>The installer, worker and service manager commands use the same Hydra executable. No host Node.js or npm installation is required. Only approve devices you trust to run commands and administer the fleet.</p>
-<p>Hydra verifies peer identity through the local VPN daemon rather than trusting raw LAN or WireGuard IP addresses:</p>
+<p>Hydra verifies peer identity against pinned provider identities rather than trusting raw IP addresses alone. One hub uses one provider (<a href="network.html">private network enrollment</a>):</p>
 <ul>
 <li><strong>Tailscale (default)</strong> — untagged devices signed in to the same Tailscale account, pinned by node ID (steps below).</li>
-<li><strong>NetBird</strong> — WireGuard public-key and management-server pinning. Follow the <a href="network.html">NetBird enrollment guide</a>, then pass <code>--provider netbird --key 'HUB_PUBLIC_KEY'</code> to <code>hydra client install</code>.</li>
+<li><strong>NetBird</strong> — WireGuard public-key and management-server pinning. Follow the <a href="network.html#netbird">NetBird enrollment guide</a>, then pass <code>--provider netbird --key 'HUB_PUBLIC_KEY'</code> to <code>hydra client install</code>.</li>
+<li><strong>Direct WireGuard</strong> (source build from <code>main</code>, not in <code>v0.4.1</code>) — pinned peer public keys on an existing dedicated OS WireGuard interface with unique private IPv4 <code>/32</code> <code>AllowedIPs</code> and strict host firewalling. Follow the <a href="network.html#direct-wireguard">Direct WireGuard guide</a>, then pass <code>--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY'</code> (plus <code>--cli PATH</code> if needed) to <code>hydra client install</code>.</li>
 </ul>
 <h2 id="enroll-a-device-tailscale">Enroll a device (Tailscale)</h2>
 <ol>
@@ -89,7 +90,7 @@ chmod 700 hydra &amp;&amp;
 <p>On Windows x64, use PowerShell with <code>curl.exe</code> in a fresh directory. The exit check prevents running an incomplete download.</p>
 <pre><code class="language-powershell">curl.exe -fsSL --max-redirs 0 http://HUB_IP:8787/hydra-client/win32-x64 -o hydra.exe; if ($LASTEXITCODE -eq 0) { .\hydra.exe client install HUB_IP }
 </code></pre>
-<p>For NetBird hubs, append <code>--provider netbird --key 'HUB_PUBLIC_KEY'</code> to <code>client install</code> after verifying the hub’s address and public key out of band.</p>
+<p>For NetBird hubs, append <code>--provider netbird --key 'HUB_PUBLIC_KEY'</code> to <code>client install</code> after verifying the hub’s address and public key out of band. For direct WireGuard hubs (source build from <code>main</code>, not in <code>v0.4.1</code>), append <code>--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY'</code> (plus <code>--cli PATH</code> if using a nonstandard <code>wg</code> path or Linux wrapper) after verifying the hub’s tunnel address and public key out of band.</p>
 <p>The download targets are <code>darwin-arm64</code>, <code>darwin-x64</code>, <code>win32-x64</code>, <code>linux-x64</code> and <code>linux-arm64</code>. The hub operator stages built executables in <code>bin/TARGET/hydra</code> (<code>hydra.exe</code> on Windows) in the hub directory using <code>scripts/pack-client.sh [DEST_DIR]</code>. See <a href="fleet.html#build-for-a-mixed-fleet">build instructions</a>.</p>
 <p>Wait for <strong>online</strong> and check the device name and capacity in the dashboard. To verify persistence, create a small volume there. When it is ready, run <code>echo hello &gt; greeting</code>, then run <code>cat greeting</code> in a second job on the same volume. Remove the test volume when done.</p>
 <h2 id="linux-relay-and-windows-handling">Linux relay and Windows handling</h2>
@@ -114,13 +115,13 @@ chmod 700 hydra &amp;&amp;
 <li><strong>Linux</strong> — <code>${XDG_CONFIG_HOME:-~/.config}/systemd/user/hydra-client.service</code>. For headless hosts that must keep running without an active login session, enable lingering once with <code>loginctl enable-linger &quot;$USER&quot;</code>.</li>
 <li><strong>Windows</strong> — Task Scheduler task <code>\Hydra Client &lt;UserSID&gt;</code>.</li>
 </ul>
-<p>The worker retries after network outages. No public listener or GitHub credentials are needed for basic operation. The installer resolves <code>tailscale</code> or <code>netbird</code> from <code>PATH</code> or standard OS install locations (<code>/Applications/Tailscale.app/Contents/MacOS</code> on macOS, <code>Program Files\Tailscale</code> on Windows); <code>hydra setup</code> expects the VPN CLI on <code>PATH</code> unless <code>--cli PATH</code> is passed. Login services often start with a minimal <code>PATH</code>, so if you enable GitHub watch or Actions runners, make sure <code>gh</code> is reachable in the login service environment (not only in an interactive shell).</p>
+<p>The worker retries after network outages. No public listener or GitHub credentials are needed for basic operation. The installer resolves <code>tailscale</code> or <code>netbird</code> from <code>PATH</code> or standard OS install locations (<code>/Applications/Tailscale.app/Contents/MacOS</code> on macOS, <code>Program Files\Tailscale</code> on Windows); <code>hydra setup</code> expects the network CLI on <code>PATH</code> unless <code>--cli PATH</code> is passed. For direct WireGuard on Linux where <code>wg</code> needs privileges, never run Hydra as root or with <code>CAP_NET_ADMIN</code>; pass <code>--cli PATH</code> pointing to a <a href="network.html#linux-unprivileged-wg-wrapper">narrowly restricted root-owned wrapper</a>. Login services often start with a minimal <code>PATH</code>, so if you enable GitHub watch or Actions runners, make sure <code>gh</code> is reachable in the login service environment (not only in an interactive shell).</p>
 <h2 id="check-update-backups-and-rollback">Check, update, backups and rollback</h2>
 <h3 id="status">Status</h3>
 <ul>
 <li>Packaged macOS/Linux: <code>~/.hydra/client/current/hydra client status</code></li>
 <li>Packaged Windows (PowerShell): <code>&amp; &quot;$HOME/.hydra/client/current/hydra.exe&quot; client status</code></li>
-<li>Manual Tailscale worker: <code>hydra client status HUB_IP</code> (for manual NetBird workers without <code>~/.hydra/client/config-worker.json</code>, check the device card in the dashboard).</li>
+<li>For a manual worker, run <code>hydra client status HUB_IP</code>. Add the same provider, interface, key and CLI options you used for <code>setup join</code>.</li>
 </ul>
 <p>Both <code>client status</code> and <code>client install</code> fail with the reported reason if the worker is online but cannot run containers.</p>
 <h3 id="backups-before-upgrading">Backups before upgrading</h3>
@@ -135,7 +136,7 @@ chmod 700 hydra &amp;&amp;
 <h3 id="manual-rollback-and-recovery">Manual rollback and recovery</h3>
 <ul>
 <li><strong>Interrupted client upgrade.</strong> If a crash leaves <code>~/.hydra/client/previous</code> or a stale <code>install.lock</code>, <code>client install</code> refuses to proceed until inspected. Stop the login service, confirm no <code>hydra worker</code> process is running, restore <code>previous/</code> to <code>current/</code> (or delete <code>previous/</code> if <code>current/</code> is verified working), remove the stale <code>install.lock</code>, and restart the login service.</li>
-<li><strong>Roll back a worker.</strong> Drain jobs, keep <code>config-worker.json</code> and <code>data/</code>, and either run <code>client install</code> using the previous release binary (with <code>--provider netbird --key 'HUB_PUBLIC_KEY'</code> on NetBird) or stop the login service, replace <code>current/hydra</code> (and <code>current/hydra-relay-linux</code> on macOS/Windows) from backup, and restart the service.</li>
+<li><strong>Roll back a worker.</strong> Drain jobs, keep <code>config-worker.json</code> and <code>data/</code>, and either run <code>client install</code> using the previous compatible binary (a WireGuard-capable source build for direct WireGuard, with <code>--provider netbird --key 'HUB_PUBLIC_KEY'</code> on NetBird, or <code>--provider wireguard --interface wg0 --key 'HUB_PUBLIC_KEY' [--cli PATH]</code> on direct WireGuard) or stop the login service, replace <code>current/hydra</code> (and <code>current/hydra-relay-linux</code> on macOS/Windows) from backup, and restart the service.</li>
 <li><strong>Roll back a hub.</strong> Stop workers and the hub, restore the previous hub binary, staged <code>bin/</code>, <code>config-hub.json</code>, and the <strong>matching pre-upgrade SQLite database backup</strong> (an older hub cannot read a newer checkpoint format). Roll workers back to the same release before reconnecting.</li>
 </ul>
 <h3 id="uninstall-and-revoke">Uninstall and revoke</h3>
@@ -151,7 +152,7 @@ chmod 700 hydra &amp;&amp;
 <p><strong>Named workflow mounts</strong> — set <code>&quot;volumes&quot;:{&quot;models&quot;:&quot;/absolute/path/to/weights&quot;}</code>. Use dedicated directories that the runtime can mount. These paths are separate from the Docker volumes created in the dashboard. Named mounts default to read-only. Add a name to <code>writableVolumes</code> only for a separate directory intended for trusted jobs. Keep weights outside writable roots. There is no file replication.</p>
 </li>
 <li>
-<p><strong>Native inference</strong> — set <code>llama</code> to the absolute path of a GPU-enabled <code>llama-server</code> with <code>llama-fit-params</code> beside it. Put single-file GGUFs in the model directory. The client reports available model names and probes GPU memory. Allow private VPN TCP between enrolled workers on dynamic ports (cross-device service endpoints require addresses in <code>100.64.0.0/10</code>). No Funnel or public port is required.</p>
+<p><strong>Native inference</strong> — set <code>llama</code> to the absolute path of a GPU-enabled <code>llama-server</code> with <code>llama-fit-params</code> beside it. Put single-file GGUFs in the model directory. The client reports available model names and probes GPU memory. Allow private network TCP between enrolled workers on dynamic ports (cross-device service endpoints require addresses in <code>100.64.0.0/10</code>). No Funnel or public port is required.</p>
 </li>
 <li>
 <p><strong>CUDA jobs</strong> — set <code>cudaDocker</code> to <code>true</code> to probe Docker GPU access. The host driver alone is insufficient. Only a successful runtime probe enables placement.</p>
@@ -175,14 +176,14 @@ chmod 700 hydra &amp;&amp;
 <h3 id="inference-only-peer">Inference-only peer</h3>
 <ul>
 <li><strong>Tailscale:</strong> Pin the device’s stable node ID and numeric Tailscale user ID in the hub device entry as <code>node</code> and <code>inferenceOwner</code>, alongside its name and capacity. Verify both IDs before restarting.</li>
-<li><strong>NetBird:</strong> Pin the device’s WireGuard <code>publicKey</code> as <code>node</code> and set <code>&quot;inferenceOnly&quot;: true</code> on the hub device entry (do not set Tailscale numeric owner fields).</li>
+<li><strong>NetBird and Direct WireGuard:</strong> Pin the device’s WireGuard public key as <code>node</code> and set <code>&quot;inferenceOnly&quot;: true</code> on the hub device entry (do not set Tailscale numeric owner fields).</li>
 </ul>
 <p>This peer can only <code>POST /api/report</code> and host on-demand model services. The operator dashboard, API and client downloads are unavailable to it. Administrators of the peer can see model requests and responses; use trusted machines.</p>
 <p>Install the worker files directly from the same release on this peer. Set <code>&quot;inferenceOnly&quot;: true</code> in <code>config-worker.json</code> with the private hub URL, pinned hub <code>node</code>, VPN CLI settings, data root, <code>llama</code> binary and read-only <code>models</code> volume. Run <code>hydra worker config-worker.json</code> under the service manager. No Docker engine is required for this role.</p>
 <h3 id="full-compute-worker-without-operator-access">Full compute worker without operator access</h3>
 <ul>
 <li><strong>Tailscale:</strong> Use <code>workerOwner</code> in place of <code>inferenceOwner</code> on the hub device entry.</li>
-<li><strong>NetBird:</strong> Set <code>&quot;workerOnly&quot;: true</code> on the hub device entry.</li>
+<li><strong>NetBird and Direct WireGuard:</strong> Set <code>&quot;workerOnly&quot;: true</code> on the hub device entry.</li>
 </ul>
 <p>This allows jobs, model services and volumes on the pinned peer while restricting its direct hub connection to worker reports only. Dashboard access follows the private alias policy (Tailscale only). Repository checkout requires a separate grant. Verify Docker and the runtime image before enabling the device. Install the matching worker release (including <code>hydra-relay-linux</code> on macOS/Windows), remove <code>inferenceOnly</code> from <code>config-worker.json</code>, and set <code>docker</code> and <code>args</code> to the local Docker executable and argument array. Keep existing model settings. Restart the hub and worker, then check the architecture and test a volume.</p>
 <h2 id="verify-a-manual-download">Verify a manual download</h2>

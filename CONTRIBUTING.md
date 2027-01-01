@@ -10,7 +10,7 @@ For suspected security vulnerabilities, follow [SECURITY.md](SECURITY.md) instea
 | --- | --- |
 | `scheduler/src/` | Pure Rust decision kernel (scheduling, isolation, network ACLs, rollback, persistence) |
 | `scheduler/proofs/` | Aeneas translation (`Scheduler.lean`) and Lean 4 theorems (`Safety.lean`, `Proofs/*.lean`) |
-| `native/src/` | Rust CLI, hub, worker, packaged client installer, executors, VPN identity, SQLite history and integrations |
+| `native/src/` | Rust CLI, hub, worker, packaged client installer, executors, private-network identity, SQLite history and integrations |
 | `apps/dashboard/` | Single-page dashboard (`index.html`, `styles.css`, `app.js`), embedded into `hydra` at compile time |
 | `apps/dev/` | Optional persistent service manifests and Dockerfiles (`T3`, `Pi`, `PostgreSQL`) |
 | `scripts/` | Build, client staging, headless dashboard tests, offline CI image and state-model sync |
@@ -32,7 +32,7 @@ cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warn
 scripts/test-dashboard.sh
 ```
 
-The default tests use temporary directories and loopback identities. Keep test data away from live configuration, login services, containers and VPN settings. The browser tests run the actual dashboard and static site offline.
+The default tests use temporary directories and loopback identities. Keep test data away from live configuration, login services, containers and private-network settings. The browser tests run the actual dashboard and static site offline.
 
 Public pull requests run the [hosted checks](.github/workflows/public.yml) on GitHub. These include a check of the recorded proof input hashes. Changes to the scheduler still require the full proof build below. Keep external contributions off private workers.
 

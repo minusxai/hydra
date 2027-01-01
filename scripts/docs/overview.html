@@ -25,5 +25,7 @@
 <p>For a <a href="workflow.html">Hydra workflow</a>, your hub chooses a node with the required tools and free capacity. You can explicitly enable <a href="workflow.html#whole-pr-overflow">GitHub-hosted overflow</a> for eligible work. Hosted jobs can incur charges.</p>
 <h2 id="cost">What does it cost?</h2>
 <p>Hydra is free under the MIT license. A self-hosted job uses zero GitHub-hosted runner minutes. You cover the hardware and power. GitHub storage and optional hosted jobs can still incur charges.</p>
+<h2 id="networks">Private networks</h2>
+<p>Choose one network for the hub and its workers. Tailscale is the default. <a href="network.html">Set up NetBird or direct WireGuard</a> if you already run your own network. Direct WireGuard requires a source build from <code>main</code> and is tested on Linux. The <code>v0.4.1</code> installers support Tailscale and NetBird.</p>
 <h2 id="trust">Before you connect a repository</h2>
 <p>Only run code you trust on enrolled machines. Keep the hub private, review who can submit changes and read the <a href="security.html">security guide</a> before granting access.</p>

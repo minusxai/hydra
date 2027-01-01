@@ -11,6 +11,21 @@ window.addEventListener('load', async () => {
     get(id).dispatchEvent(new Event('change'))
   }
   try {
+    const articleText = document.querySelector('article').textContent
+    assert(
+      articleText.includes('Tailscale (default)')
+        && articleText.includes('NetBird')
+        && articleText.includes('direct WireGuard'),
+      'Runner guide must present Tailscale (default), NetBird and direct WireGuard',
+    )
+    assert(
+      articleText.includes('v0.4.1') && /direct WireGuard requires a source build from main/i.test(articleText),
+      'Runner guide must clarify direct WireGuard requires a source build from main, not v0.4.1',
+    )
+    assert(
+      document.querySelectorAll('article a[href="network.html"]').length >= 3,
+      'Runner guide must link network.html at install, hub and join choice points',
+    )
     assert(get('search').getAttribute('aria-label') === get('search').querySelector('span').textContent,
       'Search must be accessible by its visible label')
     const combinations = {mac: ['linux', 'macos'], win: ['linux', 'windows'], intel: ['linux'], linux: ['linux']}
@@ -56,6 +71,9 @@ window.addEventListener('load', async () => {
     get('query').value = 'NetBird'
     get('query').dispatchEvent(new Event('input'))
     assert(get('results').querySelector('a[href="network.html#netbird"]'), 'Missing section search result')
+    get('query').value = 'WireGuard'
+    get('query').dispatchEvent(new Event('input'))
+    assert(get('results').querySelector('a[href="network.html#direct-wireguard"]'), 'Missing direct WireGuard section search result')
     for (const [term, page] of [
       ['New-Item', 'host=win#start'], ['sw_vers', 'os=macos#workflow'], ['shell: cmd', 'os=windows#workflow'],
       ['Invoke-RestMethod', 'host=win#install'], ['$env:Path', 'host=win#register'],
@@ -75,7 +93,7 @@ window.addEventListener('load', async () => {
     get('search').click()
     get('query').value = '<script>impossible query'
     get('query').dispatchEvent(new Event('input'))
-    assert(!get('results').children.length && get('results').textContent.includes('No matching'), 'Empty search')
+    assert(!get('results').children.length && get('results').textContent.includes('No matching') && get('results').textContent.includes('WireGuard'), 'Empty search')
     get('close').click()
     assert(!get('finder').open, 'Search stays open')
     for (const [term, section] of [

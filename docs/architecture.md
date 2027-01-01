@@ -123,7 +123,7 @@ An adapter should pass the same checks as its peers. This table distinguishes a 
 | Boundary | Implementations exercised | Shared checks and limits |
 | --- | --- | --- |
 | [Job execution](../native/src/worker/executor/tests.rs) | Docker, Tart, approved host | Reject jobs for the wrong executor, recover existing assignments, cancel and clean up. Fault tests simulate CLI failures. The optional Tart test boots a real guest. |
-| [Network identity](../native/tests/network.rs) | Tailscale, NetBird | A real loopback hub accepts operators and restricts report-only devices against both VPN fixtures. |
+| [Network identity](../native/tests/network.rs) | Tailscale, NetBird, direct WireGuard | Loopback tests cover operator and worker-only access with Tailscale and NetBird fixtures. The [WireGuard test](verification.md#direct-wireguard-on-linux) checks key changes and recovery over a real tunnel. |
 | [Change requests](../native/src/integrations.rs) | GitHub PR, GitLab MR | Check project identity, privacy, request number, source, destination and revision. Run the [live change tests](integrations.md#try-the-same-workflow-with-two-providers) against private test projects. |
 | [Persistent services](integrations.md#run-a-persistent-service) | T3, Pi, PostgreSQL | The same launcher accepts each application manifest. The Docker test checks the budget and file retention using a disposable service. The [application tests](../native/tests/applications.rs) exercise real containers, readiness and stop. |
 | [Overflow](../native/src/fleet/regressions/capacity.rs) | GitHub-hosted Actions, simulated ARM64 provider | Check architecture, slot limits and loss of local capacity. Only GitHub has a production dispatch adapter. |
@@ -156,7 +156,7 @@ After changing a documented type, run `python3 scripts/update-state-model.py` fr
 | [Decision kernel](../scheduler/src) | Pure Rust rules for admission, ranking, transitions and retry safety |
 | [Fleet](../native/src/fleet) | Match requirements, reserve capacity, assemble offers and reconcile observations |
 | [Worker executors](../native/src/worker/executor.rs) | Recover, reconcile, cancel and clean up Docker, Tart or an approved host assignment |
-| [Network identity](../native/src/network/identity.rs) | Translate VPN identity into verified peers |
+| [Network identity](../native/src/network/identity.rs) | Translate private-network identity (Tailscale, NetBird or direct WireGuard) into verified peers |
 | [Integrations](integrations.md) | Translate provider inputs or supply optional capacity |
 | [SQLite history](../native/src/history) | Store checkpoints, archive outcomes and learn from eligible executions |
 

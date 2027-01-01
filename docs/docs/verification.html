@@ -156,7 +156,7 @@
 <li><strong>Concurrent submissions.</strong> Two Linux ARM64 workers in one disposable VM advertised one CPU core each. In three runs with the local <code>859fcfd</code> build and one run with the downloaded <code>859fcfd</code> Linux ARM64 build, eight simultaneous submissions filled both slots each time. After killing and restarting the hub mid-run, all eight jobs returned their expected output, each kept its original execution ticket and both budgets recovered. The workers used a shared Docker engine and separate loopback identity fixtures.</li>
 <li><strong>Crash and storage recovery.</strong> With the first job occupying the node and writing to a volume, killing both the hub and worker left its container running. On restart the same container kept its reservation and the second job remained queued. Cancelling the first let the second read exactly one write. Deleting the volume restored the full budget. Both downloaded macOS builds from <code>b6e33b6</code> passed, and both downloaded <code>859fcfd</code> macOS builds (ARM64 and Intel under Rosetta) passed on repeat runs. First-run macOS setup and recovery with loopback Tailscale and NetBird identity fixtures also passed on <code>b6e33b6</code>, with setup and worker flows repeated on <code>859fcfd</code>.</li>
 <li><strong>Black-box checks.</strong> All 14 scenarios passed on the downloaded macOS builds. Tests covered setup, identity changes, access controls, ticket replay, cancellation, restart, corrupt state, cache acknowledgements, runner budgets and native execution. The suite used loopback Tailscale and NetBird identity fixtures. Intel coverage here was a smoke test under Rosetta.</li>
-<li><strong>Provider and network combinations.</strong> The <a href="https://github.com/minusxai/hydra/blob/main/native/tests/network.rs">Unix network test</a> pairs each private change type (GitHub PR and GitLab MR) with each identity provider (Tailscale and NetBird). It runs the actual CLI, hub and SQLite store with fixture provider commands and peer identities. All four pairs passed lookup without scheduling, rejection of a fork and a changed hub identity, and explicit submission with the expected revision through a simulated worker report. The authenticated checks and real Docker runs below are separate tests.</li>
+<li><strong>Provider and network combinations.</strong> The <a href="https://github.com/minusxai/hydra/blob/main/native/tests/network.rs">Unix network test</a> pairs each private change type (GitHub PR and GitLab MR) with the Tailscale and NetBird identity fixtures. It runs the actual CLI, hub and SQLite store with fixture provider commands and peer identities. All four pairs passed lookup without scheduling, rejection of a fork and a changed hub identity, and explicit submission with the expected revision through a simulated worker report. The authenticated checks and real Docker runs below are separate tests.</li>
 <li><strong>Provider registration wait.</strong> The downloaded <code>859fcfd</code> macOS ARM64 build passed both <a href="https://github.com/minusxai/hydra/blob/main/native/tests/changes.rs">change-request integration tests</a> (<code>github</code> and <code>gitlab</code>) using fixture <code>gh</code> and <code>glab</code> CLIs and real Docker with delayed image inspection.</li>
 <li><strong>Transactional workflow admission.</strong> The <a href="https://github.com/minusxai/hydra/blob/main/native/src/github/tests.rs">fault injection test</a> races a worker report against failures writing the checkpoint, push policy and event receipt. Each failure left the worker with zero jobs and no assignment after restart. A successful retry issued one job. The test passed 30 consecutive runs on <code>b6e33b6</code>.</li>
 <li><strong>Worker and service recovery.</strong> On <code>b6e33b6</code>, a 1 GiB worker reported a completed job even when configured for a 2 GiB listener. Raising the budget and restarting produced a single listener assignment. A foreign Docker container missing both resource labels did not block T3, Pi or PostgreSQL. A port collision produced an unavailable service, retained its reservation and recovered the same container after the port was freed.</li>
@@ -293,7 +293,12 @@ cargo test --locked --manifest-path native/Cargo.toml --test network restore_wor
 <tr>
 <td>NetBird</td>
 <td>A live check on <code>f91e69b</code> used a self-hosted controller and two enrolled Linux peers, real CLI identity, hub, worker and job. On <code>b6e33b6</code> and <code>859fcfd</code>, CLI setup, fail-closed startup, worker execution and identity revocation/recovery checks used loopback NetBird identity fixtures.</td>
-<td><a href="network.html">Enroll both peers</a>, then repeat the same file check.</td>
+<td><a href="network.html#netbird">Enroll both peers</a>, then repeat the same file check.</td>
+</tr>
+<tr>
+<td>Direct WireGuard</td>
+<td>Source build only. Two Linux namespaces in one disposable VM exchanged real tunnel traffic. The hub and worker ran Docker jobs, verified volume readback, rejected an unapproved key at the same IP and recovered after revocation and re-enrollment.</td>
+<td><a href="verification.html#direct-wireguard-on-linux">Repeat the Linux test</a> or <a href="network.html#direct-wireguard">enroll two machines</a>.</td>
 </tr>
 <tr>
 <td>Native process</td>
@@ -332,6 +337,13 @@ cargo test --locked --manifest-path native/Cargo.toml --test network restore_wor
 </tr>
 </tbody>
 </table>
+<h3 id="direct-wireguard-on-linux">Direct WireGuard on Linux</h3>
+<p>The <a href="https://github.com/minusxai/hydra/blob/main/test/wireguard.py">tunnel test</a> needs a <strong>disposable Linux VM</strong> with kernel WireGuard, <code>wireguard-tools</code>, <code>iproute2</code>, Python 3, curl and Docker. Run it with a trusted Linux binary built from this checkout. The test uses root inside the VM to create two temporary network namespaces, keys, interfaces and a private link. Run production Hydra as an unprivileged account using the <a href="network.html#linux-unprivileged-wg-wrapper">read-only wrapper</a>.</p>
+<pre><code class="language-sh">cargo build --locked --manifest-path native/Cargo.toml
+docker pull node:22.23.4-bookworm-slim
+sudo python3 test/wireguard.py native/target/debug/hydra
+</code></pre>
+<p>The test deliberately makes the live peer table invalid and expects HTTP 503, then restores it. Key substitution and removal from the hub configuration must each return 403. A successful job after re-enrollment confirms recovery. This covers a real tunnel on one kernel. It does not cover two physical hosts, macOS or Windows tunnels, or the v0.4.1 release binaries.</p>
 <h2 id="scope">Scope</h2>
 <p>These results cover trusted workloads on enrolled machines. Keep <a href="security.html">the trust model</a> and <a href="migration.html">upgrade order</a> in mind. Provider outages, a missing toolchain or queued jobs count as unverified coverage. Do not publish a release based on a queued run.</p>
 

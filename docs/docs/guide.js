@@ -42,7 +42,7 @@
     results.replaceChildren()
     document.querySelector('#result-count').textContent = hits.length
       ? 'Showing ' + Math.min(hits.length, 20) + ' results' : 'No matching guides'
-    if (!hits.length) results.textContent = 'No matching guides. Try “runner”, “NetBird” or “volume”.'
+    if (!hits.length) results.textContent = 'No matching guides. Try “runner”, “WireGuard”, “NetBird” or “volume”.'
     for (const hit of hits.sort((a,b) => b.rank - a.rank).slice(0, 20)) {
       const link = document.createElement('a')
       link.href = hit.href

@@ -1,21 +1,11 @@
 // NetBird `netbird status --json` adapter for the narrow discovery boundary.
 // Validates WireGuard public keys, management control-plane health, IPv4
 // addresses, and fails closed on duplicate or colliding peer identities.
-use super::{DiscoveredPeer, DiscoverySnapshot, PeerTrust, Provider};
+use super::{valid_wg_pubkey, DiscoveredPeer, DiscoverySnapshot, PeerTrust, Provider};
+#[cfg(test)]
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 use std::{collections::HashMap, net::Ipv4Addr};
-
-/// Validate a canonical WireGuard Curve25519 public key (32 non-zero bytes
-/// encoded with standard base64, 44 ASCII characters).
-pub(crate) fn valid_wg_pubkey(key: &str) -> bool {
-    key.len() == 44
-        && key.is_ascii()
-        && !key.bytes().any(|b| b.is_ascii_whitespace())
-        && STANDARD
-            .decode(key.as_bytes())
-            .is_ok_and(|bytes| bytes.len() == 32 && bytes.iter().any(|&b| b != 0))
-}
 
 /// Strictly parse NetBird's `netbirdIp` string (either `a.b.c.d` or
 /// `a.b.c.d/prefix` with `1 <= prefix <= 32`). Rejects IPv6, unspecified,
@@ -69,6 +59,7 @@ fn parse_optional_connected_field(v: Option<&Value>) -> bool {
 
 pub(crate) fn parse_status(status: &Value) -> DiscoverySnapshot {
     let empty = |healthy| DiscoverySnapshot {
+        interface: None,
         provider: Provider::NetBird,
         healthy,
         management_url: None,
@@ -161,6 +152,7 @@ pub(crate) fn parse_status(status: &Value) -> DiscoverySnapshot {
         && local.is_some();
 
     DiscoverySnapshot {
+        interface: None,
         provider: Provider::NetBird,
         healthy,
         management_url,

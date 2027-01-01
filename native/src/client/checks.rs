@@ -1,14 +1,15 @@
-// Preserve the local Docker selection and pin the exact Tailscale or NetBird
-// peer before contacting the hub. User-provided hosts are never passed to a shell.
+// Preserve the local Docker selection and pin the exact Tailscale, NetBird or
+// direct WireGuard peer before contacting the hub. User-provided hosts are
+// never passed to a shell.
 use super::docker::{Engine, Invoke};
 use crate::{
-    network::identity::{self, DiscoverySnapshot, Provider, ProviderConfig},
+    network::identity::{self, DiscoverySnapshot, Provider},
     worker::IMAGE,
 };
 use anyhow::{bail, ensure, Context, Result};
 use reqwest::{blocking::Client, redirect::Policy};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{env, net::Ipv4Addr, path::PathBuf, time::Duration};
 
 fn executable(name: &str) -> Result<String> {
@@ -37,6 +38,18 @@ fn executable(name: &str) -> Result<String> {
         } else if cfg!(target_os = "macos") {
             dirs.push("/Applications/Tailscale.app/Contents/MacOS".into());
         }
+    } else if name == "wg" {
+        if cfg!(windows) {
+            dirs.push(
+                PathBuf::from(
+                    env::var_os("ProgramFiles").unwrap_or_else(|| "C:\\Program Files".into()),
+                )
+                .join("WireGuard"),
+            );
+        } else if cfg!(target_os = "macos") {
+            dirs.push("/opt/homebrew/bin".into());
+            dirs.push("/usr/local/bin".into());
+        }
     }
     crate::proc::find_executable(name, dirs)
 }
@@ -64,6 +77,7 @@ fn identity_from_snapshot(
         .context(match snapshot.provider {
             Provider::Tailscale => "Missing local Tailscale IPv4",
             Provider::NetBird => "Missing local NetBird IPv4",
+            Provider::WireGuard => "Missing local WireGuard IPv4",
         })?;
     Ok(Target {
         node: peer.id.clone(),
@@ -89,39 +103,39 @@ pub(super) fn address(input: &str) -> Result<&str> {
     Ok(raw)
 }
 
-pub(super) fn connect(hub: &str, previous: &Value) -> Result<Target> {
+pub(super) fn connect(hub: &str, previous: &Value, require_pinned_node: bool) -> Result<Target> {
     let hub = address(hub)?;
     let provider = identity::provider_kind(previous)?;
     let cli = match identity::configured_cli(previous, provider)? {
         Some(path) => path,
-        None => executable(provider.as_str())?,
+        None => executable(provider.default_cli())?,
     };
-    match provider {
-        Provider::Tailscale => {
-            let cfg = ProviderConfig::tailscale(cli.clone());
-            let snapshot =
-                identity::read_snapshot(&cfg, 15).context("Check the Tailscale CLI and sign in")?;
-            let expected_node = previous["node"].as_str().filter(|s| !s.is_empty());
-            identity_from_snapshot(hub, &snapshot, cli, expected_node, None)
-        }
-        Provider::NetBird => {
-            let management_url = identity::configured_management_url(previous)?;
-            let expected_node = previous["node"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .context("Existing NetBird client configuration is missing a pinned hub key")?;
-            let cfg = ProviderConfig::netbird(cli.clone(), management_url.clone());
-            let snapshot = identity::read_snapshot(&cfg, 15)
-                .context("Check the NetBird CLI and management connection")?;
-            identity_from_snapshot(
-                hub,
-                &snapshot,
-                cli,
-                Some(expected_node),
-                management_url.as_deref(),
-            )
-        }
+    let expected_node = previous["node"].as_str().filter(|s| !s.is_empty());
+    if require_pinned_node && provider != Provider::Tailscale {
+        ensure!(
+            expected_node.is_some(),
+            "Existing client configuration is missing a pinned hub key"
+        );
     }
+    let mut cfg = previous.clone();
+    if cfg.is_null() {
+        cfg = json!({});
+    }
+    if cfg["network"].is_object() {
+        cfg["network"]["cli"] = json!(cli);
+    } else {
+        cfg["tailscale"] = json!(cli);
+    }
+    let config = identity::provider_config(&cfg)?;
+    let snapshot = identity::read_snapshot(&config, 15)
+        .with_context(|| format!("Check {} connectivity and CLI access", provider.as_str()))?;
+    identity_from_snapshot(
+        hub,
+        &snapshot,
+        cli,
+        expected_node,
+        config.management_url.as_deref(),
+    )
 }
 
 #[derive(Deserialize)]
@@ -141,7 +155,10 @@ pub(super) fn enrollment(t: &Target) -> Result<Enrollment> {
         .send()
         .context("Check the private hub and VPN connection")?;
     if response.status() == 403 {
-        let key = if t.network["network"]["provider"] == "netbird" {
+        let key = if matches!(
+            t.network["network"]["provider"].as_str(),
+            Some("netbird" | "wireguard")
+        ) {
             " --key DEVICE_PUBLIC_KEY"
         } else {
             ""
@@ -333,7 +350,7 @@ mod tests {
                 ]
             }
         });
-        let snap = identity::parse_status(Provider::NetBird, &status);
+        let snap = identity::netbird::parse_status(&status);
 
         // Remote hub without pinned key MUST fail closed (no IP-only trust).
         assert!(identity_from_snapshot(
@@ -379,7 +396,7 @@ mod tests {
         down["management"]["connected"] = json!(false);
         assert!(identity_from_snapshot(
             "100.70.0.1",
-            &identity::parse_status(Provider::NetBird, &down),
+            &identity::netbird::parse_status(&down),
             "netbird".into(),
             Some(&hub_key),
             Some("https://api.netbird.io:443")
@@ -396,6 +413,64 @@ mod tests {
         )
         .unwrap();
         assert_eq!(local_target.node, local_key);
+    }
+
+    #[test]
+    fn wireguard_client_pins_only_the_verified_hub() -> Result<()> {
+        let snap = identity::wireguard_fixture();
+        let remote = &snap.peers[0].id;
+        let target = |ip, key| identity_from_snapshot(ip, &snap, "/opt/wg-read".into(), key, None);
+        assert!(target("10.8.0.2", None).is_err());
+        assert!(target("10.8.0.2", Some(&snap.local.as_ref().unwrap().id)).is_err());
+        let verified = target("10.8.0.2", Some(remote))?;
+        assert_eq!(&verified.node, remote);
+        assert_eq!(verified.network, snap.settings("/opt/wg-read")?);
+        target("10.8.0.1", None)?;
+        Ok(())
+    }
+
+    #[test]
+    fn enrollment_403_prompts_for_key_on_netbird_and_wireguard_only() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for _ in 0..3 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let reader = BufReader::new(&stream);
+                for line in reader.lines() {
+                    if line.unwrap().is_empty() {
+                        break;
+                    }
+                }
+                stream
+                    .write_all(
+                        b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .unwrap();
+            }
+        });
+        for (network, expect_key) in [
+            (json!({"tailscale": "tailscale"}), false),
+            (
+                json!({"network": {"provider": "netbird", "cli": "netbird", "managementUrl": "https://api.netbird.io:443"}}),
+                true,
+            ),
+            (
+                json!({"network": {"provider": "wireguard", "cli": "wg", "interface": "wg0"}}),
+                true,
+            ),
+        ] {
+            let target = Target {
+                node: "peer".into(),
+                url: url.clone(),
+                network,
+                ip: "10.200.0.2".parse().unwrap(),
+            };
+            let msg = enrollment(&target).err().unwrap().to_string();
+            assert_eq!(msg.contains("--key DEVICE_PUBLIC_KEY"), expect_key, "{msg}");
+        }
+        server.join().unwrap();
     }
 
     #[test]

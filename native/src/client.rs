@@ -6,6 +6,7 @@ mod service;
 #[cfg(test)]
 mod tests;
 
+use crate::network::identity::{self, Provider};
 use anyhow::{bail, ensure, Context, Result};
 use checks::{Enrollment, Target};
 use docker::Engine;
@@ -314,23 +315,77 @@ impl Install {
     }
 }
 
-pub fn run(args: &[String]) -> Result<()> {
-    let (args, key) = match args {
-        [a, h, provider, name, flag, key]
-            if a == "install"
-                && provider == "--provider"
-                && name == "netbird"
-                && flag == "--key"
-                && !h.is_empty() =>
-        {
-            (&args[..2], Some(key))
-        }
-        _ => (args, None),
+const USAGE: &str = "Usage: hydra client install HUB_IP [--provider tailscale|netbird|wireguard] [--interface NAME] [--key HUB_KEY] [--cli PATH] | status [HUB_IP] [--provider tailscale|netbird|wireguard] [--interface NAME] [--key HUB_KEY] [--cli PATH] | uninstall";
+
+use crate::setup::{parse_enrollment, EnrollmentArgs};
+
+fn parse_args(args: &[String]) -> Result<Option<EnrollmentArgs>> {
+    let Some(parsed) = parse_enrollment(args, USAGE)? else {
+        return Ok(None);
     };
-    let (action, hub) = match args {
-        [a] if a == "status" || a == "uninstall" => (a.as_str(), None),
-        [a, h] if a == "install" || a == "status" => (a.as_str(), Some(h.as_str())),
-        _ => bail!("Usage: hydra client install HUB_IP [--provider netbird --key HUB_KEY] | status [HUB_IP] | uninstall"),
+    ensure!(parsed.os.is_none(), "{USAGE}");
+    match parsed.action.as_str() {
+        "install" if !parsed.value.is_empty() => (),
+        "status" => (),
+        "uninstall" if args.len() == 1 => (),
+        _ => bail!("{USAGE}"),
+    }
+    Ok(Some(parsed))
+}
+
+fn resolve_identity(parsed: &EnrollmentArgs, previous: &Value) -> Result<(String, Value)> {
+    let hub = if parsed.value.is_empty() {
+        previous["url"]
+            .as_str()
+            .context("No packaged client is installed for this user")?
+    } else {
+        &parsed.value
+    };
+    if previous.is_null() {
+        let provider = parsed.provider.unwrap_or(Provider::Tailscale);
+        let mut cfg = json!({"network":{"provider":provider.as_str()}});
+        if let Some(name) = &parsed.interface {
+            cfg["network"]["interface"] = json!(name);
+        }
+        if let Some(cli) = &parsed.cli {
+            cfg["network"]["cli"] = json!(cli);
+        }
+        if let Some(key) = &parsed.key {
+            cfg["node"] = json!(key);
+        }
+        identity::provider_kind(&cfg)?;
+        return Ok((hub.to_owned(), cfg));
+    }
+    let saved = identity::provider_kind(previous)?;
+    ensure!(
+        parsed.provider.is_none_or(|p| p == saved),
+        "Network provider differs from the existing installation"
+    );
+    for (requested, pinned, field) in [
+        (
+            parsed.interface.as_deref(),
+            previous["network"]["interface"].as_str(),
+            "interface",
+        ),
+        (parsed.key.as_deref(), previous["node"].as_str(), "hub key"),
+        (
+            parsed.cli.as_deref(),
+            identity::configured_cli(previous, saved)?.as_deref(),
+            "CLI",
+        ),
+    ] {
+        ensure!(
+            requested.is_none() || requested == pinned,
+            "Requested {field} differs from the existing installation"
+        );
+    }
+    Ok((hub.to_owned(), previous.clone()))
+}
+
+pub fn run(args: &[String]) -> Result<()> {
+    let Some(parsed) = parse_args(args)? else {
+        println!("{USAGE}");
+        return Ok(());
     };
     let install = Install::new(
         env::home_dir().context("Cannot locate home directory")?,
@@ -343,20 +398,7 @@ pub fn run(args: &[String]) -> Result<()> {
     } else {
         Value::Null
     };
-    let hub = hub
-        .or_else(|| previous["url"].as_str())
-        .context("No packaged client is installed for this user")?;
-    let mut identity = previous.clone();
-    if let Some(key) = key {
-        if previous.is_null() {
-            identity = json!({"network":{"provider":"netbird"},"node":key});
-        } else {
-            ensure!(
-                previous["network"]["provider"] == "netbird" && previous["node"] == key.as_str(),
-                "Existing identity does not match the NetBird hub"
-            );
-        }
-    }
-    let target = checks::connect(hub, &identity)?;
-    install.apply(action, &previous, &target, &target)
+    let (hub, identity) = resolve_identity(&parsed, &previous)?;
+    let target = checks::connect(&hub, &identity, !previous.is_null())?;
+    install.apply(&parsed.action, &previous, &target, &target)
 }
