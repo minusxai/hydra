@@ -784,7 +784,7 @@ function connections(){
   $('interfaceHint').textContent='Enter the interface on the new device, such as wg0 or utun3. It can differ from the hub’s interface.'
   $('peerAddress').placeholder=wireguard?'10.x.x.x, 172.16.x.x, 192.168.x.x, or 100.64.x.x':'100.x.x.x'
   $('hubDesc').textContent=wireguard
-    ?'Build and stage the current source. The v0.4.1 downloads lack direct WireGuard support. Run setup in a private directory, then review config-hub.json.'
+    ?'Use Hydra v0.4.2 or later for direct WireGuard. Extract the matching client bundle beside config-hub.json. The build commands below are optional for source installs.'
     :defaultHubDesc
   $('hubInit').textContent=wireguard
     ?'hydra setup hub --provider wireguard --interface '+shQuote(hubIface||'wg0')
@@ -796,7 +796,7 @@ function connections(){
     ?'<b>On the hub</b> verify the peer’s public key and /32 in AllowedIPs. Run this command beside config-hub.json, review the budget and restart the hub.'
     :defaultAllowDesc
   $('packClientMsg').textContent=wireguard
-    ?'Stage current source builds using scripts/pack-client.sh. The v0.4.1 bundle is incompatible.'
+    ?'Extract the matching Hydra client bundle (v0.4.2 or later) into the hub directory. For a source build, use scripts/pack-client.sh.'
     :defaultPackClientMsg
   $('clientDesc').innerHTML=wireguard
     ?'<b>On the approved device</b> verify the hub’s tunnel address and public key. Confirm the staged binaries support WireGuard. Run in a fresh directory to start the worker at login.'
@@ -806,7 +806,7 @@ function connections(){
     :''
   $('peerAddress').oninput()
   $('prepVpn').textContent=wireguard
-    ?'Start Linux Docker and a dedicated tunnel. Set one private IPv4 /32 per peer and restrict TCP 8787 to the tunnel. Use --cli PATH for a restricted wrapper. Build from source for WireGuard (unavailable in v0.4.1).'
+    ?'Start Linux Docker and a dedicated tunnel. Set one private IPv4 /32 per peer and restrict TCP 8787 to the tunnel. Use --cli PATH for a restricted wrapper. Use Hydra v0.4.2 or later.'
     :netbird?'Start Docker with Linux containers and connect NetBird. Verify both public keys on the devices before enrollment.'
     :defaultPrep
   const ip=keyed?state.hubIP:(tailIP(state.hubIP)?state.hubIP:location.hostname)
@@ -827,7 +827,7 @@ function connections(){
     const install=exe+' client install '+ip+providerArgs
     // Windows PowerShell can report success on a truncated download.
     if(!targets.length){
-      $('joinCmd').textContent=wireguard?'No current-source builds available':'No builds available'
+      $('joinCmd').textContent='No builds available'
       $('joinCmd').nextElementSibling.disabled=true
     }else if(wireguard&&!ifaceOk){
       $('joinCmd').textContent=clientIface?'Enter a valid WireGuard interface name':'Enter the new device’s WireGuard interface name'

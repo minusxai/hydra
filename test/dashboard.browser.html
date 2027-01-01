@@ -576,8 +576,8 @@
     equal($('vpnStatus').nextElementSibling.disabled,true)
     equal($('joinCmd').nextElementSibling.disabled,true)
     check(!$('joinCmd').textContent.includes('wg-hub'),'Client command must not assume hub interface')
-    check($('prepVpn').textContent.includes('v0.4.1')&&$('prepVpn').textContent.includes('/32')&&$('prepVpn').textContent.includes('--cli PATH'),'Missing WireGuard prep guidance')
-    check($('hubDesc').textContent.includes('v0.4.1')&&$('hubDesc').textContent.includes('current source'),'Missing WireGuard source-build guidance')
+    check($('prepVpn').textContent.includes('v0.4.2')&&$('prepVpn').textContent.includes('/32')&&$('prepVpn').textContent.includes('--cli PATH'),'Missing WireGuard prep guidance')
+    check($('hubDesc').textContent.includes('v0.4.2')&&$('hubDesc').textContent.includes('matching client bundle'),'Missing WireGuard client bundle guidance')
     check($('clientCliNote').textContent.includes('Never run Hydra as root'),'Missing unprivileged reminder')
 
     // Distinct client interface produces safely quoted commands on POSIX and Windows.
@@ -656,11 +656,11 @@
       }
     }
 
-    // Missing staged current-source builds warns against v0.4.1 binaries.
+    // Missing staged builds identify the first WireGuard-compatible bundle.
     state={...state,hubIP:'10.20.0.1',hubKey:key,clientTargets:[]}
     connections()
     equal($('packClient').hidden,false)
-    check($('packClientMsg').textContent.includes('v0.4.1'),'Missing v0.4.1 incompatibility warning')
+    check($('packClientMsg').textContent.includes('v0.4.2'),'Missing WireGuard minimum version')
     equal($('joinCmd').nextElementSibling.disabled,true)
     equal($('statusCmd').nextElementSibling.disabled,true)
 
