@@ -77,6 +77,15 @@ reject() {
   test -z "$(find "$bin" -name '.install.*')"
 }
 reject 'Unsupported CPU' i386
+# Fail the second rename, after staging a different Linux relay.
+cat > "$tmp/mv" <<'EOF'
+#!/bin/sh
+if [ "$3" = "$HOME/.hydra/bin/hydra" ]; then exit 1; fi
+exec /bin/mv "$@"
+EOF
+chmod +x "$tmp/mv"
+reject 'Cannot replace'
+rm "$tmp/mv"
 echo broken >> "$HOME/hydra-v0.4.0-linux-arm64.tar.gz"
 reject 'Checksum mismatch'
 echo broken >> "$HOME/hydra-v0.4.0-darwin-arm64.tar.gz"
