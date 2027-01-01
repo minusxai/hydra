@@ -151,6 +151,8 @@ We tested v0.4.2 with a Linux Docker worker in each of these configurations. Eac
 
 Each pair ran two jobs on the same volume, verified the saved file and deleted the volume. Replacing the approved key at the same address denied access. After revocation and re-enrollment another job succeeded. See [host requirements](network.md#macos-and-windows) before using a desktop VPN client.
 
+The [offline Windows test](../test/wireguard-reader.ps1) compiles the optional [restricted reader](network.md#restricted-windows-reader) and checks that unsupported commands, an unavailable service and a pipe owned by an ordinary account return no identity data. It runs without a tunnel. To repeat the live check, use a disposable Windows host with a dedicated WireGuard tunnel and a second peer. Verify the two commands as the selected non-admin user, confirm another user cannot query the service and repeat the two-job volume check. Stop the service and confirm the reader fails, then restart it and verify access returns. Remove the service after testing.
+
 ### Direct WireGuard on Linux
 
 The [tunnel test](../test/wireguard.py) needs a **disposable Linux VM** with kernel WireGuard, `wireguard-tools`, `iproute2`, Python 3, curl and Docker. Run it with a trusted Linux binary built from this checkout. The test uses root inside the VM to create two temporary network namespaces, keys, interfaces and a private link. Run production Hydra as an unprivileged account using the [read-only wrapper](network.md#linux-unprivileged-wg-wrapper).

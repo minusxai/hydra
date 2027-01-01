@@ -307,7 +307,7 @@ const evidence = {
   "cancel": ["immediate_cancellation_iff", "that a delivered, running workflow step cannot be cancelled immediately.", "that capacity stays reserved while the worker stops the process."],
   "early": ["immediate_cancellation_iff", "that a queued job or an undelivered workflow step can be cancelled immediately.", "that the cancelled step never receives a ticket."],
   "stale": ["progress_then_sequence_rejects_stale_replay", "that after progress, every later report for an older revision is ignored. At most one completion can be accepted for this ticket.", "how the hub matches a worker report to the right ticket and handles delayed messages."],
-  "restart": ["lost_contact_requeue_iff", "that loss of contact alone cannot requeue a delivered job.", "that the hub restores the saved ticket and waits for new evidence. A database or process crash is outside the Lean rule."],
+  "restart": ["paired_cross_restart_recovery_safety", "that if both tickets retain their revisions and closed status, interleaved reports give the same decisions across a restart. Each ticket can finish at most once.", "that the hub restores tickets from SQLite and ignores swapped and duplicate reports without releasing capacity twice."],
   "decline": ["preflight_retry_iff", "when a worker refusal permits a retry before preparation.", "what happens when no eligible worker remains."],
   "failure": ["successful_exit_iff", "that a nonzero exit cannot count as success.", "that the failed job releases its reservation."],
   "interrupt": ["successful_exit_iff", "that an execution error prevents success.", "that the hub distinguishes an executor error from a failed command."],
@@ -316,13 +316,13 @@ const evidence = {
 const proofSources = {
   "skip_iff_parent_failed": "Safety.lean#L106",
   "immediate_cancellation_iff": "Safety.lean#L117",
-  "lost_contact_requeue_iff": "Safety.lean#L122",
   "preflight_retry_iff": "Safety.lean#L128",
   "successful_exit_iff": "Safety.lean#L135",
   "late_job_fails": "Safety.lean#L143",
   "lease_release_iff_no_consumers": "Safety.lean#L174",
   "persistent_service_fits_node": "Safety.lean#L259",
-  "progress_then_sequence_rejects_stale_replay": "Proofs/Distributed.lean#L495"
+  "progress_then_sequence_rejects_stale_replay": "Proofs/Distributed.lean#L495",
+  "paired_cross_restart_recovery_safety": "Proofs/Distributed.lean#L846"
 };
 const groups = {
   Job: 'Job JobSpec WorkflowStep Budget Constraints Environment Source Placement Lifecycle Output Listener RunnerState Kind Os Arch ProfileId Load Resources Gpu ImageBuild CacheSpec Allocation AllocationMode AllocationOption',

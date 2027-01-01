@@ -88,9 +88,43 @@ Verify as `HYDRA_USER` that `/usr/local/bin/hydra-wg-read show wg0 public-key` a
 
 If peers can open the dashboard but the Mac hosting it cannot, check `route -n get 10.8.0.1` using the Mac’s own tunnel address. In our test the Mac sent its own traffic into `utun`. Routing only its own address through loopback restored local access. Keep the worker’s address routed through the tunnel and verify it with `route -n get 10.8.0.2`.
 
-**Windows.** Find the adapter name with `Get-NetAdapter`. Use a name without spaces. Test both commands with `wg.exe` in an **unelevated** PowerShell session as the intended account. An administrator session can hide permission errors. If access is denied, an administrator can supply a trusted reader through `--cli`. Our test required a separate restricted reader. Hydra does not install one. Keep Hydra unprivileged and use another provider if you lack a suitable reader.
+**Windows.** Find the adapter name with `Get-NetAdapter`. Use a name without spaces. Check the two `wg.exe` commands in an **unelevated** PowerShell session as the account that runs Hydra. If Windows denies access, use the optional reader below. Keep Hydra itself unprivileged.
 
-**External reader contract.** Pass an absolute path to an executable (`.exe` on Windows). Hydra calls it directly with three arguments. Limit access to the Hydra account and the approved interface. Return live `wg` output on stdout without headings or diagnostics.
+### Restricted Windows reader
+
+For WireGuard for Windows on x64, the repository includes an optional [installer](../scripts/wireguard-windows/install.ps1) and [reader source](../scripts/wireguard-windows/Reader.cs) compatible with Hydra v0.4.2 or later. The standard installer leaves this service out. Use it only on a machine that needs it.
+
+1. Start the dedicated tunnel in WireGuard for Windows. Choose one enabled local account for Hydra. Verify it has no administrator privileges. The installer checks that the account is enabled, but does not check its group memberships.
+2. Review both files in a trusted checkout of `main`. The v0.4.2 release archives predate the reader. Use a checkout only administrators can modify and follow your local script execution policy. In **elevated 64-bit Windows PowerShell 5.1**, run the following from the repository root. Replace `wg0` and `hydrauser` with the exact tunnel and account names.
+
+```powershell
+.\scripts\wireguard-windows\install.ps1 -Interface wg0 -Account "$env:COMPUTERNAME\hydrauser"
+```
+
+The installer uses the built-in .NET Framework compiler. It registers one automatic LocalSystem service named `HydraWireGuardReader`. Its local named pipe permits the selected account to read two public fields on one tunnel. The service runs the installed WireGuard CLI for each request. It does not create tunnels, configure the firewall or grant administrator rights to the user.
+
+In an **unelevated** PowerShell session as the selected user, verify both queries. For a new hub, run the last command from an empty private hub directory.
+
+```powershell
+$reader = "$env:ProgramFiles\Hydra WireGuard Reader\hydra-wg-read.exe"
+& $reader show wg0 public-key
+if ($LASTEXITCODE) { throw 'Cannot read the tunnel public key.' }
+& $reader show wg0 allowed-ips
+if ($LASTEXITCODE) { throw 'Cannot read peer routes.' }
+hydra setup hub --provider wireguard --interface wg0 --cli $reader
+```
+
+An empty route list is normal before adding the first peer. For a worker, use `--cli $reader` instead of the Linux path in the enrollment commands below. If the reader stops, Hydra cannot verify the tunnel. Check `Get-Service HydraWireGuardReader` and the two queries as the intended user.
+
+To remove or replace the reader, stop the affected Hydra processes. From the same elevated shell in the checkout, run the following. Reinstall to change the account or tunnel, then review the pinned settings before restarting Hydra.
+
+```powershell
+.\scripts\wireguard-windows\install.ps1 -Uninstall
+```
+
+### Custom readers
+
+Pass an absolute path to an executable (`.exe` on Windows). Hydra calls it directly with three arguments. Limit access to the Hydra account and the approved interface. Return live `wg` output on stdout without headings or diagnostics.
 
 | Arguments | Expected output |
 | --- | --- |

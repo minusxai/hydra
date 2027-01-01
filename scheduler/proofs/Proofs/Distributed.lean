@@ -664,4 +664,234 @@ theorem volume_reconcile_sequence_safety (state : Option VolumeStatus)
               · cases h
               · exact hnoRem h
 
+/-!
+### Interleaved two-ticket routing and cross-restart recovery invariants
+
+Extends `execution_sequence_safety` and `run_observations_append` to two
+tracked delivery tickets (concurrent jobs, an active job and a `pendingStop`,
+or a requeued attempt and its replacement) plus mismatched (`foreign`) ticket
+IDs rejected by `Execution::observe` (`native/src/execution.rs:80`) before
+calling `observe_execution`. Durable checkpoints (`Fleet::durable_data`,
+`Job::restore`, `pendingStops`) preserve `(revision, active)` and drop volatile
+`running`; ID generation, JSON decoding, and SQLite durability stay outside.
+-/
+
+inductive TicketTarget where
+  | left | right | foreign
+  deriving DecidableEq
+
+structure RoutedExecutionReport where
+  target : TicketTarget
+  report : ExecutionReport
+
+def run_paired_observations (s₁ s₂ : ExecutionState) :
+    List RoutedExecutionReport → Result (ExecutionState × ExecutionState × List Observation)
+  | [] => ok (s₁, s₂, [])
+  | r :: rs => match r.target with
+      | .left => do
+          let obs ← observe_execution s₁.revision r.report.acknowledged s₁.active r.report.finished
+          let (f₁, f₂, rest) ← run_paired_observations (apply_observation s₁ obs) s₂ rs
+          ok (f₁, f₂, obs :: rest)
+      | .right => do
+          let obs ← observe_execution s₂.revision r.report.acknowledged s₂.active r.report.finished
+          let (f₁, f₂, rest) ← run_paired_observations s₁ (apply_observation s₂ obs) rs
+          ok (f₁, f₂, obs :: rest)
+      | .foreign => do
+          let (f₁, f₂, rest) ← run_paired_observations s₁ s₂ rs
+          ok (f₁, f₂, Observation.Ignore :: rest)
+
+def reports_for (t : TicketTarget) : List RoutedExecutionReport → List ExecutionReport
+  | [] => []
+  | r :: rs => if r.target = t then r.report :: reports_for t rs else reports_for t rs
+
+def outcomes_for (t : TicketTarget) :
+    List RoutedExecutionReport → List Observation → List Observation
+  | [], _ | _, [] => []
+  | r :: rs, o :: os => if r.target = t then o :: outcomes_for t rs os else outcomes_for t rs os
+
+private theorem outcomes_for_append (t : TicketTarget)
+    (rs₁ rs₂ : List RoutedExecutionReport) (os₁ os₂ : List Observation)
+    (hlen : os₁.length = rs₁.length) :
+    outcomes_for t (rs₁ ++ rs₂) (os₁ ++ os₂) =
+      outcomes_for t rs₁ os₁ ++ outcomes_for t rs₂ os₂ := by
+  induction rs₁ generalizing os₁ with
+  | nil => cases os₁ with | nil => rfl | cons _ _ => simp at hlen
+  | cons _ _ ih =>
+      cases os₁ with
+      | nil => simp at hlen
+      | cons _ os =>
+          simp only [List.cons_append, outcomes_for, ih os (by simpa using hlen)]
+          split_ifs <;> rfl
+
+private theorem wp_of_eq {α : Type} {x : Result α} {a : α} {P : α → Prop}
+    (hx : x = ok a) (hwp : x ⦃ P ⦄) : P a := by
+  rw [hx] at hwp; simpa [WP.spec_ok] using hwp
+
+private theorem wp_self {α : Type} {x : Result α} {P : α → Prop}
+    (h : x ⦃ P ⦄) : x ⦃ fun a => x = ok a ∧ P a ⦄ := by
+  cases hx : x with
+  | ret a => simp [WP.spec_ok, wp_of_eq hx h]
+  | vis e k => rw [hx] at h; exact False.elim ((WP.spec_vis e k).mp h)
+  | div => rw [hx] at h; exact False.elim (WP.spec_div.mp h)
+
+private theorem observe_execution_self (cur ack : Std.U64) (live done : Bool) :
+    observe_execution cur ack live done ⦃ fun obs =>
+      observe_execution cur ack live done = ok obs ⦄ := by
+  cases live with
+  | false => simp [finished_execution_absorbs_reports, WP.spec_ok]
+  | true =>
+      by_cases h : cur = ack
+      · subst h; cases done with
+        | true => simp [observe_execution, WP.spec_ok]
+        | false => step with wp_self (progress_prevents_replay cur false) as ⟨_, hobs, _⟩; exact hobs
+      · simp [stale_observation_ignored _ _ _ _ h, WP.spec_ok]
+
+/-- Compositional split of `run_paired_observations` across a save/restore boundary. -/
+theorem run_paired_observations_append (s₁ s₂ : ExecutionState)
+    (rs₁ rs₂ : List RoutedExecutionReport) :
+    run_paired_observations s₁ s₂ (rs₁ ++ rs₂) = (do
+      let (m₁, m₂, out₁) ← run_paired_observations s₁ s₂ rs₁
+      let (f₁, f₂, out₂) ← run_paired_observations m₁ m₂ rs₂
+      ok (f₁, f₂, out₁ ++ out₂)) := by
+  have hpush (obs : Observation) (m₁ m₂ : ExecutionState) (out₁ : List Observation) :
+      Std.bind (Std.bind (run_paired_observations m₁ m₂ rs₂)
+          (fun p => ok (p.1, p.2.1, out₁ ++ p.2.2))) (fun p => ok (p.1, p.2.1, obs :: p.2.2)) =
+        Std.bind (ok (m₁, m₂, obs :: out₁)) (fun p => Std.bind
+          (run_paired_observations p.1 p.2.1 rs₂) (fun q => ok (q.1, q.2.1, p.2.2 ++ q.2.2))) := by
+    rw [Std.bind_assoc, bind_ok]
+    apply congrArg (Std.bind _); funext ⟨_, _, _⟩; simp only [bind_ok, List.cons_append]
+  induction rs₁ generalizing s₁ s₂ with
+  | nil =>
+      simp only [List.nil_append, run_paired_observations, bind_ok]
+      have hfn : (fun x : ExecutionState × ExecutionState × List Observation =>
+          ok (x.1, x.2.1, x.2.2)) = ok := by funext ⟨_, _, _⟩; rfl
+      change run_paired_observations s₁ s₂ rs₂ =
+        Std.bind (run_paired_observations s₁ s₂ rs₂) (fun x => ok (x.1, x.2.1, x.2.2))
+      rw [hfn, Std.bind_pure]
+  | cons r rs ih =>
+      rcases r with ⟨tgt, rep⟩
+      cases tgt <;> simp only [List.cons_append, run_paired_observations, ih, Std.bind_assoc]
+      · exact congrArg (Std.bind _) (funext fun obs =>
+          congrArg (Std.bind _) (funext fun ⟨m₁, m₂, out₁⟩ => hpush obs m₁ m₂ out₁))
+      · exact congrArg (Std.bind _) (funext fun obs =>
+          congrArg (Std.bind _) (funext fun ⟨m₁, m₂, out₁⟩ => hpush obs m₁ m₂ out₁))
+      · exact congrArg (Std.bind _) (funext fun ⟨m₁, m₂, out₁⟩ => hpush .Ignore m₁ m₂ out₁)
+
+/-- Projection equivalence: an interleaved sequence across two tickets plus
+    `foreign` ticket IDs matches running `run_observations` separately on each
+    ticket's projected subsequence, ignoring every `foreign` report. -/
+theorem paired_observations_projection (s₁ s₂ : ExecutionState)
+    (rs : List RoutedExecutionReport) :
+    run_paired_observations s₁ s₂ rs ⦃ fun res =>
+      let f₁ := res.1; let f₂ := res.2.1; let outs := res.2.2
+      outs.length = rs.length ∧
+      (∀ p ∈ rs.zip outs, p.1.target = .foreign → p.2 = Observation.Ignore) ∧
+      run_observations s₁ (reports_for .left rs) = ok (f₁, outcomes_for .left rs outs) ∧
+      run_observations s₂ (reports_for .right rs) = ok (f₂, outcomes_for .right rs outs) ⦄ := by
+  induction rs generalizing s₁ s₂ with
+  | nil => simp [run_paired_observations, run_observations, reports_for, outcomes_for, WP.spec_ok]
+  | cons r rs ih =>
+      rcases r with ⟨tgt, rep⟩; unfold run_paired_observations
+      cases tgt with
+      | left =>
+          step with observe_execution_self s₁.revision rep.acknowledged s₁.active rep.finished as ⟨obs, hobs⟩
+          step with ih (apply_observation s₁ obs) s₂ as ⟨_, _, _, hlen, hfor, hL, hR⟩
+          refine ⟨by simp [hlen], fun p hp hft => ?_,
+            by simp [reports_for, outcomes_for, run_observations, hobs, hL],
+            by simpa [reports_for, outcomes_for] using hR⟩
+          rcases List.mem_cons.mp hp with rfl | hp' <;> first | cases hft | exact hfor p hp' hft
+      | right =>
+          step with observe_execution_self s₂.revision rep.acknowledged s₂.active rep.finished as ⟨obs, hobs⟩
+          step with ih s₁ (apply_observation s₂ obs) as ⟨_, _, _, hlen, hfor, hL, hR⟩
+          refine ⟨by simp [hlen], fun p hp hft => ?_,
+            by simpa [reports_for, outcomes_for] using hL,
+            by simp [reports_for, outcomes_for, run_observations, hobs, hR]⟩
+          rcases List.mem_cons.mp hp with rfl | hp' <;> first | cases hft | exact hfor p hp' hft
+      | foreign =>
+          step with ih s₁ s₂ as ⟨_, _, _, hlen, hfor, hL, hR⟩
+          refine ⟨by simp [hlen], fun p hp hft => ?_,
+            by simpa [reports_for, outcomes_for] using hL,
+            by simpa [reports_for, outcomes_for] using hR⟩
+          rcases List.mem_cons.mp hp with rfl | hp' <;> first | rfl | exact hfor p hp' hft
+
+/-- Per-ticket cross-restart safety predicate transferred from
+    `execution_sequence_safety` across a checkpoint `m` (`s → m → f`). -/
+def ticket_cross_restart_ok (s m f : ExecutionState)
+    (rs₂ : List ExecutionReport) (outAll out₂ : List Observation) : Prop :=
+  f.revision.val = s.revision.val + count_advances outAll ∧
+  s.revision.val ≤ m.revision.val ∧ m.revision.val ≤ f.revision.val ∧
+  count_finishes outAll ≤ 1 ∧ ignored_after_finish outAll ∧
+  advances_strictly_increasing outAll ∧
+  (∀ p ∈ rs₂.zip out₂, p.1.acknowledged.val < m.revision.val → p.2 = Observation.Ignore) ∧
+  (m.active = false → f = m ∧ ∀ o ∈ out₂, o = Observation.Ignore)
+
+private theorem ticket_cross_restart_from_eq {s m f : ExecutionState}
+    {rs₁ rs₂ : List ExecutionReport} {out₁ out₂ : List Observation}
+    (h₁ : run_observations s rs₁ = ok (m, out₁))
+    (h₂ : run_observations m rs₂ = ok (f, out₂)) :
+    ticket_cross_restart_ok s m f rs₂ (out₁ ++ out₂) out₂ := by
+  have hall : run_observations s (rs₁ ++ rs₂) = ok (f, out₁ ++ out₂) := by
+    simp [run_observations_append, h₁, h₂]
+  have s₁ := wp_of_eq h₁ (execution_sequence_safety s rs₁)
+  have s₂ := wp_of_eq h₂ (execution_sequence_safety m rs₂)
+  have sA := wp_of_eq hall (execution_sequence_safety s (rs₁ ++ rs₂))
+  exact ⟨sA.2.1, s₁.2.2.1, s₂.2.2.1, sA.2.2.2.1, sA.2.2.2.2.2.2.1,
+    sA.2.2.2.2.2.2.2.2.2, s₂.2.2.2.2.2.2.2.1, s₂.2.2.2.2.2.1⟩
+
+/-- Cross-restart recovery and two-ticket interleaving safety: saving `(m₁, m₂)`
+    after `rs₁` and resuming on `rs₂` matches uninterrupted `rs₁ ++ rs₂`,
+    transfers at-most-once finish, revision monotonicity, strict advance, and
+    post-restart stale/closed rejection to each ticket independently, and
+    ignores all `foreign`-ticket reports. -/
+theorem paired_cross_restart_recovery_safety (s₁ s₂ : ExecutionState)
+    (rs₁ rs₂ : List RoutedExecutionReport) :
+    run_paired_observations s₁ s₂ rs₁ ⦃ fun mid =>
+      let (m₁, m₂, out₁) := mid
+      run_paired_observations m₁ m₂ rs₂ ⦃ fun post =>
+        let (f₁, f₂, out₂) := post
+        let allOut := out₁ ++ out₂
+        run_paired_observations s₁ s₂ (rs₁ ++ rs₂) = ok (f₁, f₂, allOut) ∧
+        ticket_cross_restart_ok s₁ m₁ f₁ (reports_for .left rs₂)
+          (outcomes_for .left (rs₁ ++ rs₂) allOut) (outcomes_for .left rs₂ out₂) ∧
+        ticket_cross_restart_ok s₂ m₂ f₂ (reports_for .right rs₂)
+          (outcomes_for .right (rs₁ ++ rs₂) allOut) (outcomes_for .right rs₂ out₂) ∧
+        (∀ p ∈ (rs₁ ++ rs₂).zip allOut, p.1.target = .foreign → p.2 = Observation.Ignore) ⦄ ⦄ := by
+  step with wp_self (paired_observations_projection s₁ s₂ rs₁) as ⟨mid, hmid, hlen₁, _, hL₁, hR₁⟩
+  rcases mid with ⟨m₁, m₂, out₁⟩
+  step with wp_self (paired_observations_projection m₁ m₂ rs₂) as ⟨post, hpost, _, _, hL₂, hR₂⟩
+  rcases post with ⟨f₁, f₂, out₂⟩; simp only at hlen₁ hL₁ hR₁ hL₂ hR₂
+  have hfull : run_paired_observations s₁ s₂ (rs₁ ++ rs₂) = ok (f₁, f₂, out₁ ++ out₂) := by
+    simp [run_paired_observations_append, hmid, hpost]
+  refine ⟨hfull, ?_, ?_, (wp_of_eq hfull (paired_observations_projection s₁ s₂ (rs₁ ++ rs₂))).2.1⟩
+  · rw [outcomes_for_append .left rs₁ rs₂ out₁ out₂ hlen₁]
+    exact ticket_cross_restart_from_eq hL₁ hL₂
+  · rw [outcomes_for_append .right rs₁ rs₂ out₁ out₂ hlen₁]
+    exact ticket_cross_restart_from_eq hR₁ hR₂
+
+/-- Any post-restart interleaved burst containing only `foreign`, stale, or
+    out-of-order reports (none matching the target ticket's checkpoint revision)
+    leaves both tickets unchanged and ignores every report. -/
+theorem paired_stale_or_foreign_replay_ignored (m₁ m₂ : ExecutionState)
+    (rs : List RoutedExecutionReport)
+    (hstaleL : ∀ r ∈ reports_for .left rs, r.acknowledged ≠ m₁.revision)
+    (hstaleR : ∀ r ∈ reports_for .right rs, r.acknowledged ≠ m₂.revision) :
+    run_paired_observations m₁ m₂ rs =
+      ok (m₁, m₂, List.replicate rs.length Observation.Ignore) := by
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+      rcases r with ⟨tgt, rep⟩
+      have hL' : ∀ r' ∈ reports_for .left rs, r'.acknowledged ≠ m₁.revision :=
+        fun r' hr' => hstaleL r' (by cases tgt <;> simp [reports_for, hr'])
+      have hR' : ∀ r' ∈ reports_for .right rs, r'.acknowledged ≠ m₂.revision :=
+        fun r' hr' => hstaleR r' (by cases tgt <;> simp [reports_for, hr'])
+      cases tgt with
+      | left =>
+          simp [run_paired_observations, apply_observation, ih hL' hR', List.replicate_succ,
+            stale_observation_ignored _ _ _ _ (Ne.symm (hstaleL rep (by simp [reports_for])))]
+      | right =>
+          simp [run_paired_observations, apply_observation, ih hL' hR', List.replicate_succ,
+            stale_observation_ignored _ _ _ _ (Ne.symm (hstaleR rep (by simp [reports_for])))]
+      | foreign => simp [run_paired_observations, ih hL' hR', List.replicate_succ]
+
 end Proofs.Distributed

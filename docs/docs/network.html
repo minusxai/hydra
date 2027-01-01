@@ -157,8 +157,30 @@ esac
 <h3 id="macos-and-windows">macOS and Windows</h3>
 <p><strong>macOS.</strong> With <code>wireguard-go</code>, use the actual <code>utun</code> device (for example, <code>utun3</code>). Check <code>ifconfig utun3</code> for the tunnel address. If the control socket requires root, adapt the <a href="network.html#linux-unprivileged-wg-wrapper">Linux wrapper</a> to the exact interface and trusted absolute path to <code>wg</code>. Both the wrapper and the <code>wg</code> executable authorized by <code>sudoers</code> must be root-controlled, including their parent directories. Do not grant passwordless execution of a Homebrew binary the Hydra account can replace. Recheck the name after a restart. A VPN app that hides the WireGuard control socket cannot supply these queries.</p>
 <p>If peers can open the dashboard but the Mac hosting it cannot, check <code>route -n get 10.8.0.1</code> using the Mac’s own tunnel address. In our test the Mac sent its own traffic into <code>utun</code>. Routing only its own address through loopback restored local access. Keep the worker’s address routed through the tunnel and verify it with <code>route -n get 10.8.0.2</code>.</p>
-<p><strong>Windows.</strong> Find the adapter name with <code>Get-NetAdapter</code>. Use a name without spaces. Test both commands with <code>wg.exe</code> in an <strong>unelevated</strong> PowerShell session as the intended account. An administrator session can hide permission errors. If access is denied, an administrator can supply a trusted reader through <code>--cli</code>. Our test required a separate restricted reader. Hydra does not install one. Keep Hydra unprivileged and use another provider if you lack a suitable reader.</p>
-<p><strong>External reader contract.</strong> Pass an absolute path to an executable (<code>.exe</code> on Windows). Hydra calls it directly with three arguments. Limit access to the Hydra account and the approved interface. Return live <code>wg</code> output on stdout without headings or diagnostics.</p>
+<p><strong>Windows.</strong> Find the adapter name with <code>Get-NetAdapter</code>. Use a name without spaces. Check the two <code>wg.exe</code> commands in an <strong>unelevated</strong> PowerShell session as the account that runs Hydra. If Windows denies access, use the optional reader below. Keep Hydra itself unprivileged.</p>
+<h3 id="restricted-windows-reader">Restricted Windows reader</h3>
+<p>For WireGuard for Windows on x64, the repository includes an optional <a href="https://github.com/minusxai/hydra/blob/main/scripts/wireguard-windows/install.ps1">installer</a> and <a href="https://github.com/minusxai/hydra/blob/main/scripts/wireguard-windows/Reader.cs">reader source</a> compatible with Hydra v0.4.2 or later. The standard installer leaves this service out. Use it only on a machine that needs it.</p>
+<ol>
+<li>Start the dedicated tunnel in WireGuard for Windows. Choose one enabled local account for Hydra. Verify it has no administrator privileges. The installer checks that the account is enabled, but does not check its group memberships.</li>
+<li>Review both files in a trusted checkout of <code>main</code>. The v0.4.2 release archives predate the reader. Use a checkout only administrators can modify and follow your local script execution policy. In <strong>elevated 64-bit Windows PowerShell 5.1</strong>, run the following from the repository root. Replace <code>wg0</code> and <code>hydrauser</code> with the exact tunnel and account names.</li>
+</ol>
+<pre><code class="language-powershell">.\scripts\wireguard-windows\install.ps1 -Interface wg0 -Account &quot;$env:COMPUTERNAME\hydrauser&quot;
+</code></pre>
+<p>The installer uses the built-in .NET Framework compiler. It registers one automatic LocalSystem service named <code>HydraWireGuardReader</code>. Its local named pipe permits the selected account to read two public fields on one tunnel. The service runs the installed WireGuard CLI for each request. It does not create tunnels, configure the firewall or grant administrator rights to the user.</p>
+<p>In an <strong>unelevated</strong> PowerShell session as the selected user, verify both queries. For a new hub, run the last command from an empty private hub directory.</p>
+<pre><code class="language-powershell">$reader = &quot;$env:ProgramFiles\Hydra WireGuard Reader\hydra-wg-read.exe&quot;
+&amp; $reader show wg0 public-key
+if ($LASTEXITCODE) { throw 'Cannot read the tunnel public key.' }
+&amp; $reader show wg0 allowed-ips
+if ($LASTEXITCODE) { throw 'Cannot read peer routes.' }
+hydra setup hub --provider wireguard --interface wg0 --cli $reader
+</code></pre>
+<p>An empty route list is normal before adding the first peer. For a worker, use <code>--cli $reader</code> instead of the Linux path in the enrollment commands below. If the reader stops, Hydra cannot verify the tunnel. Check <code>Get-Service HydraWireGuardReader</code> and the two queries as the intended user.</p>
+<p>To remove or replace the reader, stop the affected Hydra processes. From the same elevated shell in the checkout, run the following. Reinstall to change the account or tunnel, then review the pinned settings before restarting Hydra.</p>
+<pre><code class="language-powershell">.\scripts\wireguard-windows\install.ps1 -Uninstall
+</code></pre>
+<h3 id="custom-readers">Custom readers</h3>
+<p>Pass an absolute path to an executable (<code>.exe</code> on Windows). Hydra calls it directly with three arguments. Limit access to the Hydra account and the approved interface. Return live <code>wg</code> output on stdout without headings or diagnostics.</p>
 <table>
 <thead>
 <tr>
