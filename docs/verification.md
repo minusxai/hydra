@@ -147,11 +147,13 @@ We tested v0.4.2 with a Linux Docker worker in each of these configurations. Eac
 | --- | --- | --- |
 | Linux network namespace | Second Linux namespace in the same VM | Kernel WireGuard and `wg` in the disposable test VM |
 | Apple Silicon macOS guest | Separate Linux ARM64 VM | `wireguard-go` on `utun` and a restricted read wrapper |
-| Native Windows x64 | Linux x64 under WSL2 | WireGuard for Windows and an external reader limited to two public queries |
+| Native Windows x64 | Linux x64 under WSL2 | WireGuard for Windows and the [restricted reader](network.md#restricted-windows-reader) installed separately from v0.4.2 |
 
 Each pair ran two jobs on the same volume, verified the saved file and deleted the volume. Replacing the approved key at the same address denied access. After revocation and re-enrollment another job succeeded. See [host requirements](network.md#macos-and-windows) before using a desktop VPN client.
 
-The [offline Windows test](../test/wireguard-reader.ps1) compiles the optional [restricted reader](network.md#restricted-windows-reader) and checks that unsupported commands, an unavailable service and a pipe owned by an ordinary account return no identity data. It runs without a tunnel. To repeat the live check, use a disposable Windows host with a dedicated WireGuard tunnel and a second peer. Verify the two commands as the selected non-admin user, confirm another user cannot query the service and repeat the two-job volume check. Stop the service and confirm the reader fails, then restart it and verify access returns. Remove the service after testing.
+On Windows 10 x64, we installed the reader with Windows PowerShell 5.1 and ran the v0.4.2 hub as a non-admin user. The selected account completed 12 concurrent queries. A different account could not read the tunnel, and the selected user could not request private keys. Stopping the reader made the hub return HTTP 503 until the service restarted. A peer with an unapproved key received HTTP 403. We verified that uninstalling the reader removed its service and executable.
+
+The [offline Windows test](../test/wireguard-reader.ps1) compiles the reader and checks that unsupported commands, an unavailable service and a pipe owned by an ordinary account return no identity data. It runs without a tunnel. To repeat the live check, use a disposable Windows host with a dedicated WireGuard tunnel and a second peer. Verify the two commands as the selected non-admin user, confirm another user cannot query the service and repeat the two-job volume check. Stop the service and confirm the reader fails, then restart it and verify access returns. Remove the service after testing.
 
 ### Direct WireGuard on Linux
 
